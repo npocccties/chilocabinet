@@ -10,7 +10,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR では新しい push で古い実行を止める。develop・main への push は、コミットごとの結果を残すため止めない
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -18,6 +19,7 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       # 本番のイメージ（Dockerfile.production の node:20）と同じ系列にそろえる
@@ -29,5 +31,5 @@ jobs:
       - run: npx prisma generate
       - run: npm run lint
       - run: npx tsc --noEmit
-      # テストは 0-2b で足す。足したら、ここに npm run test:ci を入れる
+      # テストはまだない。テストを足す PR で、ここにテストの実行を入れる
       - run: npm run build
