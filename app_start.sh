@@ -23,4 +23,4 @@ fi
 
 docker compose -f docker-compose.production.yml -p chilocabinet up -d --build
 # 使ったイメージの版（ダイジェスト）を記録する
-echo "$(date '+%Y-%m-%d %H:%M:%S') $(docker image inspect --format '{{index .RepoDigests 0}}' node:26-alpine nginx:1.30 postgres:19 | tr '\n' ' ')" >> image-versions.log
+echo "$(date '+%Y-%m-%d %H:%M:%S') $(docker image inspect --format '{{index .RepoDigests 0}}' node:26-alpine nginx:1.30 postgres:19 | tr '\n' ' ')" >> image-versions.log || true

@@ -1,6 +1,6 @@
 # 1. 動作環境
 - OS: Unix 系（Windows では WSL 等をお使いください）
-- Node.js: v26（LTS）
+- Node.js: v26.13.1 以上の 26 系（LTS）
 - PostgreSQL: 19（Docker のイメージ）
 - nginx: 1.30（Docker のイメージ）
 - Docker

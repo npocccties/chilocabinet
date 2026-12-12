@@ -108,52 +108,52 @@ export type AppStateType_Dialog = {
 
 
 const AppState_Page = atom<AppStateType_Page>({
-    header: AppHeader.TopPage,
-    page: AppPage.TopPage, 
-    param: null,
-    event: null,
-    lock: false,
-  });
+  header: AppHeader.TopPage,
+  page: AppPage.TopPage, 
+  param: null,
+  event: null,
+  lock: false,
+});
 
 const AppState_UserList = atom<AppStateType_UserList>({
-    connecting: false,
-    success: true,
-    list: null,
-  });
+  connecting: false,
+  success: true,
+  list: null,
+});
 
 const AppState_UserListNotApp = atom<AppStateType_UserListNotApp>({
-    connecting: false,
-    success: true,
-    list: null,
-  });
+  connecting: false,
+  success: true,
+  list: null,
+});
 
 const AppState_UserListUpload = atom<AppStateType_UserListUpload>({
-    success: false,
-    connecting: false,
-    msg: null,
-    exp: null,
-  });
+  success: false,
+  connecting: false,
+  msg: null,
+  exp: null,
+});
 
 const AppState_BadgeList = atom<AppStateType_BadgeList>({
-    connecting: false,
-    success: true,
-    list: null,
-  });
+  connecting: false,
+  success: true,
+  list: null,
+});
 
 const AppState_BadgeUserList = atom<AppStateType_BadgeUserList>({
-    connecting: false,
-    success: true,
-    badgeName: null,
-    list: null,
-    listNotApp: null,
-  });
+  connecting: false,
+  success: true,
+  badgeName: null,
+  list: null,
+  listNotApp: null,
+});
 
 const AppState_Dialog = atom<AppStateType_Dialog>({
-    type: 0,
-    title: null,
-    msg: null,
-    setResult: null, 
-  });
+  type: 0,
+  title: null,
+  msg: null,
+  setResult: null, 
+});
 
 
 

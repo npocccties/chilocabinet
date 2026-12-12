@@ -25,17 +25,26 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
    ```
    docker compose -f docker-compose.production.yml -p chilocabinet down
    ```
-1. 件数を控えておく（手順 3 で比べる）。
+1. 件数と、提出の内容のチェックサムを控えておく（手順 3 で比べる）。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(user_id || badge_class_id || submitted_at || md5(badge_data), NULL order by user_id, submitted_at, badge_class_id)) from submitted_badges) checksum;"'
    ```
-1. DB を止める。`app_stop.sh` は、止める前にバックアップを取る。これが移行に使う最後のダンプ（`/var/chilocabinet.dump`）になる。
+1. 移行に使うダンプを取る。終了コードを見て、最後に `dump OK` と出ることを確かめる（出なければ先に進まない）。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-pg13.dump && echo "dump OK"
+   ```
+1. ダンプが今取ったもので、読めることを確かめる。時刻が今で、大きさが 0 でないこと、表の一覧（`users`・`submitted_badges`）が出ることを見る。
+   ```
+   ls -l --time-style=full-iso ~/chilocabinet-pg13.dump
+   docker compose -f docker-compose.production-db.yml exec -T db pg_restore -l < ~/chilocabinet-pg13.dump | grep "TABLE DATA"
+   ```
+1. ダンプを移行用の場所に置く。
+   ```
+   sudo mv ~/chilocabinet-pg13.dump /var/chilocabinet-pg13.dump
+   ```
+1. DB を止める（`app_stop.sh` もバックアップを取ってから止めるが、移行には上で取ったダンプを使う）。
    ```
    ./app_stop.sh
-   ```
-1. ダンプを移行用に別名で控えておく。
-   ```
-   sudo cp /var/chilocabinet.dump /var/chilocabinet-pg13.dump
    ```
 1. コードを更新する（リリースのブランチ、またはタグを取り出す）。
    ```
@@ -64,9 +73,9 @@ DB だけを先に起動してから流し込みます。
    ```
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error' < /var/chilocabinet-pg13.dump
    ```
-1. 件数を確認する。手順 2 で控えた件数と同じであればよい。
+1. 件数とチェックサムを確認する。手順 2 で控えたものと同じであればよい。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(user_id || badge_class_id || submitted_at || md5(badge_data), NULL order by user_id, submitted_at, badge_class_id)) from submitted_badges) checksum;"'
    ```
 
 ## 4. 起動
@@ -82,7 +91,11 @@ DB だけを先に起動してから流し込みます。
 13 のデータはそのまま残っているので、コードを戻して起動し直します。
 
 - 19 に切り替えたあとに提出されたバッジは、13 のデータにはありません。切り戻すと、その分は見えなくなります。切り戻すかどうかは、切り替えの直後（提出を受け付ける前）に決めるのが安全です。
-- 19 に入ったデータを 13 に戻す手順は用意していません（新しい版のダンプは、古い版に流し込めないことがあります）。
+- 19 に入ったデータを 13 に戻す手順は用意していません（新しい版のダンプは、古い版に流し込めないことがあります）。19 で提出を受け付けたあとに切り戻すときは、止める前に、19 の 2 つの表を SQL として控えておきます。必要な行は、それを見て 13 に入れ直します。
+  ```
+  docker compose -f docker-compose.production.yml -p chilocabinet down
+  docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --inserts -t users -t submitted_badges' > ~/chilocabinet-pg19-data.sql && echo "dump OK"
+  ```
 
 ```
 ./app_stop.sh
