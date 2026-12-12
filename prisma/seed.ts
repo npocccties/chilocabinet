@@ -4,7 +4,7 @@ import { PrismaClient } from "@prisma/client";
 
 import { UserIDs_Test_1, SubmittedBadges_Test_1 } from "./testdata/testdata_1";
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5_000 }) });
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000 }) });
 
 async function main() {
 
