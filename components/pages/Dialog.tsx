@@ -15,6 +15,7 @@ import {
   useAppState_Page,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+
 import { CsvExportForm } from "./CsvExportForm";
 import { CsvExportFormData } from "../Data";
 
@@ -25,7 +26,7 @@ export const Dialog = () => {
   const [statePage, setStatePage] = useAppState_Page();
   const [stateDialog] = useAppState_Dialog();
   const { isOpen, onOpen, onClose } = useDisclosure();
-  const cancelRef = React.useRef();
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
   const [delayClosing, setDelayClosing] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");

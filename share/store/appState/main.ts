@@ -1,6 +1,4 @@
-import { atom, useRecoilState } from "recoil";
-
-import { RECOIL_ATOMS_KEYS } from "@/share/store/keys";
+import { atom, useAtom } from "jotai";
 
 export const AppPage = { 
   UserList:             "UserList",
@@ -109,104 +107,83 @@ export type AppStateType_Dialog = {
 
 
 
-const AppState_Page = atom<AppStateType_Page> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_PAGE,
-  default: {
+const AppState_Page = atom<AppStateType_Page>({
     header: AppHeader.TopPage,
     page: AppPage.TopPage, 
     param: null,
     event: null,
     lock: false,
-  },
-});
+  });
 
-const AppState_UserList = atom<AppStateType_UserList> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_USERLIST,  
-  default: {
+const AppState_UserList = atom<AppStateType_UserList>({
     connecting: false,
     success: true,
     list: null,
-  },
-});
+  });
 
-const AppState_UserListNotApp = atom<AppStateType_UserListNotApp> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_USERLIST_NOTAPP,
-  default: {
+const AppState_UserListNotApp = atom<AppStateType_UserListNotApp>({
     connecting: false,
     success: true,
     list: null,
-  },
-});
+  });
 
-const AppState_UserListUpload = atom<AppStateType_UserListUpload> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_USERLIST_UPLOAD,
-  default: {
+const AppState_UserListUpload = atom<AppStateType_UserListUpload>({
     success: false,
     connecting: false,
     msg: null,
     exp: null,
-  },
-});
+  });
 
-const AppState_BadgeList = atom<AppStateType_BadgeList> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_BADGELIST,
-  default: {
+const AppState_BadgeList = atom<AppStateType_BadgeList>({
     connecting: false,
     success: true,
     list: null,
-  },
-});
+  });
 
-const AppState_BadgeUserList = atom<AppStateType_BadgeUserList> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_BADGE_USERLIST,
-  default: {
+const AppState_BadgeUserList = atom<AppStateType_BadgeUserList>({
     connecting: false,
     success: true,
     badgeName: null,
     list: null,
     listNotApp: null,
-  },
-});
+  });
 
-const AppState_Dialog = atom<AppStateType_Dialog> ({
-  key: RECOIL_ATOMS_KEYS.APPSTATE_DIALOG,
-  default: {
+const AppState_Dialog = atom<AppStateType_Dialog>({
     type: 0,
     title: null,
     msg: null,
     setResult: null, 
-  },
-});
+  });
 
 
 
 
 export const useAppState_Page = () => {
-  return useRecoilState(AppState_Page);
+  return useAtom(AppState_Page);
 };
 
 export const useAppState_UserList = () => {
-  return useRecoilState(AppState_UserList);
+  return useAtom(AppState_UserList);
 };
 
 export const useAppState_UserListNotApp = () => {
-  return useRecoilState(AppState_UserListNotApp);
+  return useAtom(AppState_UserListNotApp);
 };
 
 export const useAppState_UserListUpload = () => {
-  return useRecoilState(AppState_UserListUpload);
+  return useAtom(AppState_UserListUpload);
 };
 
 export const useAppState_BadgeList = () => {
-  return useRecoilState(AppState_BadgeList);
+  return useAtom(AppState_BadgeList);
 };
 
 export const useAppState_BadgeUserList = () => {
-  return useRecoilState(AppState_BadgeUserList);
+  return useAtom(AppState_BadgeUserList);
 };
 
 export const useAppState_Dialog = () => {
-  return useRecoilState(AppState_Dialog);
+  return useAtom(AppState_Dialog);
 };
 
 

@@ -1,12 +1,12 @@
 import { Flex, Box, Button, Spinner } from "@chakra-ui/react";
 import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
+import Encoding from 'encoding-japanese';
 import {
   MaterialReactTable,
   type MRT_RowSelectionState,
 } from 'material-react-table';
 import React, { useState, useEffect, useMemo } from "react";
-import Encoding from 'encoding-japanese';
 
 import {
   AppPage,
@@ -15,6 +15,7 @@ import {
   useAppState_BadgeList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+
 import { CsvExportFormData } from "../Data";
 
 //<---- 能力バッジ一覧表示コンポーネント ---->
@@ -446,7 +447,7 @@ export const BadgeList = () => {
                 enableFilters={false}
                 enablePagination={false}
                 enableRowSelection={(row) => row.original.count > 0}
-                rowNumberMode={"original"}
+                rowNumberDisplayMode={"original"}
                 enableDensityToggle={false}
                 enableFullScreenToggle={false}
                 enableColumnFilters={false}
