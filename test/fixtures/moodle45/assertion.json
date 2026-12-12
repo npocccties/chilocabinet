@@ -1,0 +1,49 @@
+{
+  "recipient": {
+    "identity": "sha256$d9b4e383dfb4fc6c4c8d199b2ba024f240bb9a30d70fdbfa036d8f088a9e8b36",
+    "type": "email",
+    "hashed": true,
+    "salt": "badges1700000000"
+  },
+  "badge": {
+    "name": "テストコース (v1.0)",
+    "description": "テストコースが完了したら授与",
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4//8/AwAI/AL+p5qgoAAAAABJRU5ErkJggg==",
+    "criteria": {
+      "id": "https://lms45.example.org/badges/badgeclass.php?id=2",
+      "narrative": "次の必要条件を完了した場合、ユーザにこのバッジが授与されます:\n * 以下のコースを完了する必要があります:\n\"テストコース\"\n\n"
+    },
+    "issuer": {
+      "name": "テスト用の発行者",
+      "url": "https://lms45.example.org",
+      "email": "",
+      "@context": "https://w3id.org/openbadges/v2",
+      "id": "https://lms45.example.org/badges/issuer_json.php?id=2",
+      "type": "Issuer"
+    },
+    "@context": "https://w3id.org/openbadges/v2",
+    "id": "https://lms45.example.org/badges/badge_json.php?id=2",
+    "type": "BadgeClass",
+    "version": "1.0-wisdom",
+    "@language": "ja",
+    "alignments": [
+      {
+        "targetName": "テストコース",
+        "targetUrl": "https://lms45.example.org/course/view.php?id=2"
+      },
+      {
+        "targetName": "第1回 (v1.0)",
+        "targetUrl": "https://lms45.example.org/badges/badge_json.php?id=1"
+      }
+    ]
+  },
+  "verify": {
+    "type": "hosted",
+    "url": "https://lms45.example.org/badges/assertion.php?b=0123456789abcdef0123456789abcdef01234567&obversion=2"
+  },
+  "issuedOn": "2026-09-06T11:41:13+09:00",
+  "evidence": "https://lms45.example.org/badges/badge.php?hash=0123456789abcdef0123456789abcdef01234567",
+  "@context": "https://w3id.org/openbadges/v2",
+  "type": "Assertion",
+  "id": "https://lms45.example.org/badges/assertion.php?b=0123456789abcdef0123456789abcdef01234567&obversion=2"
+}

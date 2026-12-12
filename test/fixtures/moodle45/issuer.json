@@ -1,0 +1,8 @@
+{
+  "name": "テスト用の発行者",
+  "url": "https://lms45.example.org",
+  "email": "",
+  "@context": "https://w3id.org/openbadges/v2",
+  "id": "https://lms45.example.org/badges/issuer_json.php?id=2",
+  "type": "Issuer"
+}
