@@ -6,7 +6,7 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 - 13 のデータ（本番は `db_data` ボリューム、開発環境は `postgresql/data`）は消さずに残し、切り戻しに使います。
 - 19 のデータは、本番は `db_data_pg19` ボリューム、開発環境は `postgresql/pg19` に置きます。
 - 本番の前に、検証環境で同じ手順を通してください。
-- この更新では `app_restart.sh` を使わず、この手順で進めてください。
+- この更新では `app_restart.sh` を使わず、この手順で進めてください。13 のデータがあって 19 のデータがない間は、`app_start.sh` は起動せずに止まります（空の 19 の DB で動き始めないようにするため）。手順 3 で 19 の DB を作ると、起動できるようになります。
 - nginx も 1.30 に上がります。`ssl on;` は廃止されたので、`nginx.conf` は `listen 443 ssl;` に書き換えてあります。サーバー上で `nginx.conf` を書き換えて使っている場合は、手順 2 でそちらも直します。
 
 ## 1. 事前の準備
@@ -25,12 +25,13 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
    ```
    docker compose -f docker-compose.production.yml -p chilocabinet down
    ```
-1. 件数と、提出の内容のチェックサムを控えておく（手順 3 で比べる）。
+1. 件数と、2 つの表の内容（行のすべての列）のチェックサムを控えておく（手順 3 で比べる）。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id collate \"C\", submitted_at, badge_class_id collate \"C\")) from submitted_badges) checksum;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(md5(u::text), NULL order by u.user_id collate \"C\")) from users u) users_checksum, (select md5(string_agg(md5(b::text), NULL order by b.user_id collate \"C\", b.submitted_at, b.badge_class_id collate \"C\")) from submitted_badges b) badges_checksum;"'
    ```
 1. 移行に使うダンプを取る。終了コードを見て、最後に `dump OK` と出ることを確かめる（出なければ先に進まない）。
    ```
+   umask 077   # ダンプには利用者のメールアドレスなどが入るので、ほかの人が読めない権限で作る
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-pg13.dump && echo "dump OK"
    ```
 1. ダンプが今取ったもので、読めることを確かめる。時刻が今で、大きさが 0 でないこと、表の一覧（`users`・`submitted_badges`）が出ることを見る。
@@ -54,8 +55,8 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 1. `nginx.conf` に `ssl on;` が残っていないかを確かめる。残っていれば行を消し、`listen 443;` を `listen 443 ssl;` にする。直したら、nginx 1.30 で設定が通るかを確かめる。
    ```
    grep -n "ssl on\|listen 443" nginx.conf
-   set -a; . ./.env; set +a   # .env の SSL_CERTS_DIR（証明書の場所）を読み込む
-   docker run --rm --add-host chilocabinet:127.0.0.1 -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "${SSL_CERTS_DIR:?}/signed.crt:/etc/nginx/conf.d/signed.crt:ro" -v "${SSL_CERTS_DIR:?}/domain.key:/etc/nginx/conf.d/domain.key:ro" nginx:1.30 nginx -t
+   # .env の SSL_CERTS_DIR（証明書の場所）を、この確認の間だけ読み込む（( ) の外のシェルには残さない）
+   ( set -a; . ./.env; set +a; docker run --rm --add-host chilocabinet:127.0.0.1 -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "${SSL_CERTS_DIR:?}/signed.crt:/etc/nginx/conf.d/signed.crt:ro" -v "${SSL_CERTS_DIR:?}/domain.key:/etc/nginx/conf.d/domain.key:ro" nginx:1.30 nginx -t )
    ```
    `SSL_CERTS_DIR` は `.env` に書いてある証明書の場所。`--add-host` は、設定の中の転送先（`chilocabinet`）を、確認のときだけ仮に解決するためのもの（ないと、設定が正しくても `host not found` で失敗する）。Basic 認証のファイルを別に置いている場合は、それも `-v` で同じ場所に渡す。
 
@@ -77,7 +78,7 @@ DB だけを先に起動してから流し込みます。
    ```
 1. 件数とチェックサムを確認する。手順 2 で控えたものと同じであればよい。違ったら先に進まず、手順 3 の 2 からやり直す（`--clean` で入れ直せる）か、手順 5 で切り戻す。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id collate \"C\", submitted_at, badge_class_id collate \"C\")) from submitted_badges) checksum;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(md5(u::text), NULL order by u.user_id collate \"C\")) from users u) users_checksum, (select md5(string_agg(md5(b::text), NULL order by b.user_id collate \"C\", b.submitted_at, b.badge_class_id collate \"C\")) from submitted_badges b) badges_checksum;"'
    ```
 
 1. 統計情報を作り直す（版をまたぐダンプでは引き継がれないため）。
@@ -109,10 +110,12 @@ DB だけを先に起動してから流し込みます。
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --inserts -t users -t submitted_badges' > ~/chilocabinet-pg19-data.sql && echo "dump OK"
    chmod 600 ~/chilocabinet-pg19-data.sql
    ```
-1. DB を止める。`app_stop.sh` が取るバックアップは 19 の版で、13 には流し込めないので、ほかのバックアップと混ざらないよう別名にしておく。
+1. DB を止める。`app_stop.sh` が取るバックアップは 19 の版で、13 には流し込めない。しかも、その日の日付の控え（`DUMP_BACKUP_DIR` の `chilocabinet.dump_<日付>.tar.gz`）を上書きするので、先にその日の控えを別名に退避し、止めたあとで 19 のバックアップも別名にする。
    ```
+   ( set -a; . ./.env; set +a; f="${DUMP_BACKUP_DIR:?}/chilocabinet.dump_$(date +%Y%m%d).tar.gz"; [ -e "$f" ] && sudo mv "$f" "${f%.tar.gz}-pg13.tar.gz"; true )
    ./app_stop.sh
    sudo mv /var/chilocabinet.dump /var/chilocabinet-pg19.dump
+   ( set -a; . ./.env; set +a; f="${DUMP_BACKUP_DIR:?}/chilocabinet.dump_$(date +%Y%m%d).tar.gz"; [ -e "$f" ] && sudo mv "$f" "${f%.tar.gz}-pg19.tar.gz"; true )
    ```
 1. 移行前のコードに戻して起動する。`<移行前のタグ>` は、移行の前に動いていたタグ（またはコミット）。
    ```
