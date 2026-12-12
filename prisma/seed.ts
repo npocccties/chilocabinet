@@ -10,7 +10,12 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error("DATABASE_URL が設定されていません。seed は表の全件を消すので、接続先を確かめてから実行してください。");
 }
-const target = new URL(databaseUrl);
+let target: URL;
+try {
+  target = new URL(databaseUrl);
+} catch {
+  throw new Error("DATABASE_URL を URL として読めません。パスワードに記号（@ # / など）があるときは、URL エンコードしてください。");
+}
 console.log(`seed の対象（全件を消してから入れ直す）: ${target.hostname}:${target.port || "5432"}${target.pathname}`);
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, connectionTimeoutMillis: 10_000 }) });

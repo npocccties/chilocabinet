@@ -6,7 +6,7 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 - 13 のデータ（本番は `db_data` ボリューム、開発環境は `postgresql/data`）は消さずに残し、切り戻しに使います。
 - 19 のデータは、本番は `db_data_pg19` ボリューム、開発環境は `postgresql/pg19` に置きます。
 - 本番の前に、検証環境で同じ手順を通してください。
-- この更新では `app_restart.sh` を使わず、この手順で進めてください。13 のデータがあって 19 のデータがない間は、`app_start.sh` は起動せずに止まります（空の 19 の DB で動き始めないようにするため）。手順 3 で 19 の DB を作ると、起動できるようになります。
+- この更新では `app_restart.sh` を使わず、この手順で進めてください。13 のデータがあって 19 のデータがない間は、新しいコードの `app_start.sh`・`app_stop.sh` は何もせずに止まります（空の 19 の DB で動き始めないようにするため。`check_pg19_migration.sh`）。手順 3 で 19 の DB を作ると、使えるようになります。
 - nginx も 1.30 に上がります。`ssl on;` は廃止されたので、`nginx.conf` は `listen 443 ssl;` に書き換えてあります。サーバー上で `nginx.conf` を書き換えて使っている場合は、手順 2 でそちらも直します。
 
 ## 1. 事前の準備
@@ -31,8 +31,8 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
    ```
 1. 移行に使うダンプを取る。終了コードを見て、最後に `dump OK` と出ることを確かめる（出なければ先に進まない）。
    ```
-   umask 077   # ダンプには利用者のメールアドレスなどが入るので、ほかの人が読めない権限で作る
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-pg13.dump && echo "dump OK"
+   # ダンプには利用者のメールアドレスなどが入るので、ほかの人が読めない権限で作る（umask は ( ) の中だけ）
+   ( umask 077; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-pg13.dump && echo "dump OK" )
    ```
 1. ダンプが今取ったもので、読めることを確かめる。時刻が今で、大きさが 0 でないこと、表の一覧（`users`・`submitted_badges`）が出ることを見る。
    ```
@@ -123,6 +123,23 @@ DB だけを先に起動してから流し込みます。
    ./app_start.sh
    ```
    特定のタグやコミットを取り出すと、ブランチから外れた状態になる。あとで更新し直すときは、先に `git checkout <使っていたブランチ>` でブランチに戻ってから `git pull` する。
+
+## 移行の前に、新しいコードで 19 の DB を起動してしまったとき
+
+`docker compose -f docker-compose.production-db.yml up -d` などを新しいコードで実行すると、空の 19 の DB（`db_data_pg19`）ができ、確認（`check_pg19_migration.sh`）も通るようになります。13 のデータ（`db_data`）はそのまま残っているので、次の順で戻します。
+
+1. 止める。
+   ```
+   docker compose -f docker-compose.production.yml -p chilocabinet down
+   docker compose -f docker-compose.production-db.yml down
+   ```
+1. 19 で提出を受け付けていたら、手順 5 の 2 と同じ方法で控える（DB を一時的に起動して取る）。
+1. 空の 19 のボリュームを消す。名前は `docker volume ls` で確かめる（`<プロジェクト名>_db_data_pg19`。13 の `<プロジェクト名>_db_data` は消さない）。
+   ```
+   docker volume ls | grep db_data
+   docker volume rm <プロジェクト名>_db_data_pg19
+   ```
+1. 移行前のコードに戻して起動するか、この手順書の 1 から移行する。
 
 ## 6. 後片付け
 

@@ -6,6 +6,8 @@
 - Docker
 - Docker Compose (v2)
 
+本番の起動（`app_start.sh`）では、そのたびに Node・PostgreSQL・nginx のイメージを pull し、同じ系の新しいパッチ版を取り込みます。使ったイメージの版は `image-versions.log` に記録されます。
+
 PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
 
 # 2. setup
