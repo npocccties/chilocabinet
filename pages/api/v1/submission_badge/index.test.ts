@@ -1,0 +1,215 @@
+import axios from "axios";
+import { verifyCredential } from "did-jwt-vc";
+import { Resolver } from "did-resolver";
+import { NextApiRequest, NextApiResponse } from "next";
+import { createRequest, createResponse } from "node-mocks-http";
+import { getResolver } from "web-did-resolver";
+
+import handler from "./index";
+
+import { requestVerifier } from "@/lib/openBadgeVerifier";
+import prisma from "@/lib/prisma";
+import assertion45 from "@/test/fixtures/moodle45/assertion.json";
+import badge45 from "@/test/fixtures/moodle45/badge.json";
+import issuer45 from "@/test/fixtures/moodle45/issuer.json";
+import { bakeOpenBadgePng, buildVcJwt } from "@/test/helpers/vc";
+
+type ApiRequest = NextApiRequest & ReturnType<typeof createRequest>;
+type ApiResponse = NextApiResponse & ReturnType<typeof createResponse>;
+
+jest.mock("@/lib/logger", () => ({
+  loggerError: jest.fn(),
+  loggerWarn: jest.fn(),
+  loggerInfo: jest.fn(),
+  loggerDebug: jest.fn(),
+}));
+jest.mock("@/configs/retry", () => {
+  const config = { count: 1, time: 0 };
+  return { badgeDataRetryConfig: config, openbadgeVerifyRetryConfig: config, resolveDIDRetryConfig: config };
+});
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    users: { findFirst: jest.fn() },
+    submittedBadges: { deleteMany: jest.fn(), create: jest.fn() },
+    $transaction: jest.fn(),
+  },
+}));
+jest.mock("did-jwt-vc", () => ({ verifyCredential: jest.fn() }));
+jest.mock("did-resolver", () => ({ Resolver: jest.fn() }));
+jest.mock("web-did-resolver", () => ({ getResolver: jest.fn() }));
+jest.mock("@/lib/openBadgeVerifier", () => ({ requestVerifier: jest.fn() }));
+jest.mock("axios");
+
+const mockPrisma = prisma as unknown as {
+  users: { findFirst: jest.Mock };
+  submittedBadges: { deleteMany: jest.Mock; create: jest.Mock };
+  $transaction: jest.Mock;
+};
+const mockVerifyCredential = verifyCredential as jest.Mock;
+const mockResolver = Resolver as unknown as jest.Mock;
+const mockGetResolver = getResolver as jest.Mock;
+const mockRequestVerifier = requestVerifier as jest.MockedFunction<typeof requestVerifier>;
+const mockAxiosGet = axios.get as jest.Mock;
+
+// フィクスチャの recipient.identity は、このメールアドレスとソルトから作ってある
+const LEARNER_EMAIL = "learner1@example.org";
+const USER_ID = "user-0001";
+const USER_EMAIL = "user1@example.org";
+
+const inOneHour = () => Math.floor(Date.now() / 1000) + 3600;
+
+const submit = async (vcJwt: string) => {
+  const req = createRequest<ApiRequest>({
+    method: "POST",
+    body: { user_id: USER_ID, user_email: USER_EMAIL, badge_vc: vcJwt },
+  });
+  const res = createResponse<ApiResponse>();
+  await handler(req, res);
+  return res;
+};
+
+const vcFor = async (metadata: unknown, { email = LEARNER_EMAIL, exp = inOneHour() } = {}) =>
+  buildVcJwt({ email, photo: await bakeOpenBadgePng(metadata), exp });
+
+describe("POST /api/v1/submission_badge（Moodle 4.5 のバッジ）", () => {
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env = { ...OLD_ENV, openbadge_verifier_url: "http://verifier.example.org/" };
+    mockPrisma.users.findFirst.mockResolvedValue({ userID: USER_ID });
+    mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => ops);
+    mockPrisma.submittedBadges.deleteMany.mockReturnValue({ count: 0 });
+    mockPrisma.submittedBadges.create.mockImplementation(({ data }) => ({ id: 1, ...data }));
+    mockGetResolver.mockReturnValue({});
+    mockResolver.mockImplementation(() => ({ resolve: jest.fn().mockResolvedValue({ didDocument: {} }) }));
+    mockVerifyCredential.mockResolvedValue({ verified: true });
+    mockRequestVerifier.mockResolvedValue({ status: "valid" });
+  });
+
+  afterAll(() => {
+    process.env = OLD_ENV;
+  });
+
+  test("バッジが授与の中に入っている形（4.5）を受け付け、criteria.id をバッジクラス ID として保存する", async () => {
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(200);
+    expect(res._getJSONData()).toEqual({ reason_code: 0, reason_msg: "success" });
+    expect(mockRequestVerifier).toHaveBeenCalledWith("http://verifier.example.org/", assertion45);
+    expect(mockPrisma.submittedBadges.deleteMany).toHaveBeenCalledWith({
+      where: { userID: USER_ID, badgeClassId: "https://lms45.example.org/badges/badgeclass.php?id=2" },
+    });
+    expect(mockPrisma.submittedBadges.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userID: USER_ID,
+        userEMail: USER_EMAIL,
+        badgeName: "テストコース (v1.0)",
+        badgeClassId: "https://lms45.example.org/badges/badgeclass.php?id=2",
+        badgeEMail: LEARNER_EMAIL,
+        badgeIssuerName: "テスト用の発行者",
+        badgeDescription: "テストコースが完了したら授与",
+        badgeIssuedOn: new Date("2026-09-06T11:41:13+09:00"),
+      }),
+    });
+    expect(mockAxiosGet).not.toHaveBeenCalled();
+  });
+
+  test("バッジと発行者が URL の形でも、取りに行って同じ値で保存する", async () => {
+    const assertionWithUrls = {
+      ...assertion45,
+      badge: badge45.id,
+    };
+    mockAxiosGet.mockImplementation(async (url: string) => {
+      if (url === badge45.id) return { data: { ...badge45, issuer: issuer45.id } };
+      if (url === issuer45.id) return { data: issuer45 };
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const res = await submit(await vcFor(assertionWithUrls));
+
+    expect(res.statusCode).toBe(200);
+    expect(mockAxiosGet).toHaveBeenCalledWith(badge45.id);
+    expect(mockAxiosGet).toHaveBeenCalledWith(issuer45.id);
+    expect(mockPrisma.submittedBadges.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        badgeName: "テストコース (v1.0)",
+        badgeClassId: "https://lms45.example.org/badges/badgeclass.php?id=2",
+        badgeIssuerName: "テスト用の発行者",
+      }),
+    });
+  });
+
+  test("VC のメールアドレスが授与の受け取り手と合わなければ、400・102 で検証サービスに問い合わせない", async () => {
+    const res = await submit(await vcFor(assertion45, { email: "other@example.org" }));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData().reason_code).toBe(102);
+    expect(res._getJSONData().reason_msg).toMatch(/^Error, validateOpenBadge, email and salt unmatch/);
+    expect(mockRequestVerifier).not.toHaveBeenCalled();
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+  });
+
+  test("検証サービスがバッジを不正と判定したら、400・102 で保存しない", async () => {
+    mockRequestVerifier.mockResolvedValue({ status: "invalid", reason: "verifier reported 1 error(s)" });
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({ reason_code: 102, reason_msg: "OpenBadge verification failed" });
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+  });
+
+  test("検証サービスに一時的に問い合わせられなければ、400・102 で、不正とは別の文面を返す", async () => {
+    mockRequestVerifier.mockResolvedValue({ status: "unavailable", reason: "verifier request failed" });
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({
+      reason_code: 102,
+      reason_msg: "OpenBadge verification temporarily unavailable",
+    });
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+  });
+
+  test("検証サービスの URL が設定されていなければ、400・102 で保存しない", async () => {
+    delete process.env.openbadge_verifier_url;
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({
+      reason_code: 102,
+      reason_msg: "OpenBadge verification temporarily unavailable: verifier is not configured",
+    });
+    expect(mockRequestVerifier).not.toHaveBeenCalled();
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+  });
+
+  test("登録されていない user_id なら、400・101", async () => {
+    mockPrisma.users.findFirst.mockResolvedValue(null);
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData().reason_code).toBe(101);
+  });
+
+  test("VC の署名の検証に失敗したら、400・103", async () => {
+    mockVerifyCredential.mockResolvedValue({ verified: false });
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({ reason_code: 103, reason_msg: "Error, VC signature check NG." });
+  });
+
+  test("VC の有効期限が切れていたら、400・103", async () => {
+    const res = await submit(await vcFor(assertion45, { exp: Math.floor(Date.now() / 1000) - 60 }));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({ reason_code: 103, reason_msg: "VC expire time is over." });
+  });
+});

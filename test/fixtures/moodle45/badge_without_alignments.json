@@ -1,0 +1,24 @@
+{
+  "name": "第1回 (v1.0)",
+  "description": "第1回のサンプル",
+  "image": {
+    "id": "https://lms45.example.org/pluginfile.php/18/badges/badgeimage/1/f3",
+    "author": "https://lms45.example.org/badges/image_author_json.php?id=1"
+  },
+  "criteria": {
+    "id": "https://lms45.example.org/badges/badgeclass.php?id=1",
+    "narrative": "次の必要条件を完了した場合、ユーザにこのバッジが授与されます:\n * 以下の活動を完了する必要があります:\n\"小テスト - quiz\"\n\n"
+  },
+  "issuer": {
+    "name": "テスト用の発行者",
+    "url": "https://lms45.example.org",
+    "email": "",
+    "@context": "https://w3id.org/openbadges/v2",
+    "id": "https://lms45.example.org/badges/issuer_json.php?id=1",
+    "type": "Issuer"
+  },
+  "@context": "https://w3id.org/openbadges/v2",
+  "id": "https://lms45.example.org/badges/badge_json.php?id=1",
+  "type": "BadgeClass",
+  "@language": "ja"
+}
