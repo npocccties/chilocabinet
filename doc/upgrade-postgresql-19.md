@@ -11,25 +11,31 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 
 ## 1. 事前の準備
 
-1. 利用者に停止の時間を告知する（目安 30 分）。
-1. 移行前のコードで、DB のバックアップを取る。`/var/chilocabinet.dump` と、圧縮した控え（`DUMP_BACKUP_DIR`）ができる。
+1. 利用者に停止の時間を告知する（目安 30 分）。停止中は、ウォレットからのバッジの提出もできない。
+1. 念のため、移行前のコードで DB のバックアップを取っておく（予行用の控え。移行には使わない）。
    ```
    ./server_db_backup.sh
    ```
-1. ダンプを移行用に別名で控えておく。
+
+## 2. 停止・最後のバックアップ・コードの更新
+
+移行に使うダンプは、キャビネットを止めて書き込みがなくなってから取ります。止める前に取ると、その間に提出されたバッジが 19 に入りません。
+
+1. キャビネットのアプリだけを止める（DB は動かしたままにする）。これで提出を含む書き込みが止まる。
    ```
-   sudo cp /var/chilocabinet.dump /var/chilocabinet-pg13.dump
+   docker compose -f docker-compose.production.yml -p chilocabinet down
    ```
 1. 件数を控えておく（手順 3 で比べる）。
    ```
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
    ```
-
-## 2. 停止とコードの更新
-
-1. キャビネットと DB を止める（`app_stop.sh` もバックアップを取ってから止める）。
+1. DB を止める。`app_stop.sh` は、止める前にバックアップを取る。これが移行に使う最後のダンプ（`/var/chilocabinet.dump`）になる。
    ```
    ./app_stop.sh
+   ```
+1. ダンプを移行用に別名で控えておく。
+   ```
+   sudo cp /var/chilocabinet.dump /var/chilocabinet-pg13.dump
    ```
 1. コードを更新する（リリースのブランチ、またはタグを取り出す）。
    ```
@@ -58,7 +64,7 @@ DB だけを先に起動してから流し込みます。
    ```
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error' < /var/chilocabinet-pg13.dump
    ```
-1. 件数を確認する。手順 1 で控えた件数と同じであればよい。
+1. 件数を確認する。手順 2 で控えた件数と同じであればよい。
    ```
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
    ```
@@ -74,6 +80,9 @@ DB だけを先に起動してから流し込みます。
 ## 5. 切り戻し
 
 13 のデータはそのまま残っているので、コードを戻して起動し直します。
+
+- 19 に切り替えたあとに提出されたバッジは、13 のデータにはありません。切り戻すと、その分は見えなくなります。切り戻すかどうかは、切り替えの直後（提出を受け付ける前）に決めるのが安全です。
+- 19 に入ったデータを 13 に戻す手順は用意していません（新しい版のダンプは、古い版に流し込めないことがあります）。
 
 ```
 ./app_stop.sh

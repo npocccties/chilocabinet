@@ -9,9 +9,10 @@ if ! docker network ls | grep db_network > /dev/null 2>&1; then
 fi
 
 # ベースイメージのパッチ版の修正を毎回取り込むため、起動の前に pull する
-docker compose -f docker-compose.production-db.yml pull -q
-docker compose -f docker-compose.production.yml -p chilocabinet pull -q --ignore-buildable
-docker pull -q node:26-alpine
+# 取れなかったとき（ネットワークの不調など）は、手元にあるイメージのまま続ける
+docker compose -f docker-compose.production-db.yml pull -q || echo "WARN: PostgreSQL のイメージを pull できませんでした。手元のイメージで続けます。"
+docker compose -f docker-compose.production.yml -p chilocabinet pull -q --ignore-buildable || echo "WARN: nginx のイメージを pull できませんでした。手元のイメージで続けます。"
+docker pull -q node:26-alpine || echo "WARN: Node のイメージを pull できませんでした。手元のイメージで続けます。"
 
 docker compose -f docker-compose.production-db.yml up -d
 

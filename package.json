@@ -5,8 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint pages components lib",
-    "lint:fix": "eslint --fix pages components lib",
+    "lint": "eslint pages share components lib",
+    "lint:fix": "eslint --fix pages share components lib",
     "cmd:start:dev": "node server.js",
     "test": "jest",
     "test:ci": "jest --ci"
@@ -42,6 +42,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@faker-js/faker": "^8.1.0",
+    "@next/env": "^16.5.1",
     "@prisma/client": "^7.10.1",
     "@types/jest": "^29.5.14",
     "@types/node": "^26.6.12",

@@ -22,6 +22,11 @@ makeコマンドがインストールされていない場合は、適宜イン�
 docker compose -f docker-compose.dev-local.yml build
 ```
 
+基盤の更新（Node 26・Next.js 16 など）の前から開発環境を使っている場合は、依存を入れたボリューム（`node_modules`）に古い版が残ります。ビルドの前に、ボリュームごと消してください。
+```
+docker compose -f docker-compose.dev-local.yml down -v
+```
+
 コンテナ起動（キャビネットアプリ開始）
 ```
 docker compose -f docker-compose.dev-local.yml up -d
@@ -62,7 +67,7 @@ npm run dev
 npx prisma db pull
 ```
 
-2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。
+2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。接続先（`DATABASE_URL`）は、Next.js と同じく `.env` などから読みます（`prisma.config.ts`）。
 ```
 npx prisma db seed
 ```

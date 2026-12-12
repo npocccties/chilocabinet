@@ -6,5 +6,7 @@ docker
 db
 .dockerignore
 .next
-.gitpostgresql
+.git
+# DB のデータとバックアップのダンプ（postgresql/data/chilocabinet.dump など）を、イメージに入れない
+postgresql/
 image-versions.log
