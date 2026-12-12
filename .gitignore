@@ -13,3 +13,11 @@ db/
 
 # Open Badge 検証サービスの監視スクリプトの状態ファイル
 .badge_verifier_state
+
+# PostgreSQL のデータ（開発環境）と、DB のバックアップのダンプ
+postgresql/
+# デプロイ時に使ったイメージの版の記録
+image-versions.log
+
+# Next.js が作る型の参照（next typegen・next build・next dev のたびに作り直される）
+next-env.d.ts
