@@ -31,5 +31,5 @@ jobs:
       - run: npx prisma generate
       - run: npm run lint
       - run: npx tsc --noEmit
-      # テストはまだない。テストを足す PR で、ここにテストの実行を入れる
+      - run: npm run test:ci
       - run: npm run build
