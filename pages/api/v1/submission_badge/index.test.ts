@@ -3,6 +3,7 @@ import { verifyCredential } from "did-jwt-vc";
 import { Resolver } from "did-resolver";
 import { NextApiRequest, NextApiResponse } from "next";
 import { createRequest, createResponse } from "node-mocks-http";
+import { getResolver } from "web-did-resolver";
 
 import handler from "./index";
 
@@ -36,7 +37,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("did-jwt-vc", () => ({ verifyCredential: jest.fn() }));
 jest.mock("did-resolver", () => ({ Resolver: jest.fn() }));
-jest.mock("web-did-resolver", () => ({ getResolver: jest.fn(() => ({})) }));
+jest.mock("web-did-resolver", () => ({ getResolver: jest.fn() }));
 jest.mock("@/lib/openBadgeVerifier", () => ({ requestVerifier: jest.fn() }));
 jest.mock("axios");
 
@@ -47,6 +48,7 @@ const mockPrisma = prisma as unknown as {
 };
 const mockVerifyCredential = verifyCredential as jest.Mock;
 const mockResolver = Resolver as unknown as jest.Mock;
+const mockGetResolver = getResolver as jest.Mock;
 const mockRequestVerifier = requestVerifier as jest.MockedFunction<typeof requestVerifier>;
 const mockAxiosGet = axios.get as jest.Mock;
 
@@ -71,16 +73,23 @@ const vcFor = async (metadata: unknown, { email = LEARNER_EMAIL, exp = inOneHour
   buildVcJwt({ email, photo: await bakeOpenBadgePng(metadata), exp });
 
 describe("POST /api/v1/submission_badge（Moodle 4.5 のバッジ）", () => {
+  const OLD_ENV = process.env;
+
   beforeEach(() => {
     jest.resetAllMocks();
-    process.env.openbadge_verifier_url = "http://verifier.example.org/";
+    process.env = { ...OLD_ENV, openbadge_verifier_url: "http://verifier.example.org/" };
     mockPrisma.users.findFirst.mockResolvedValue({ userID: USER_ID });
     mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => ops);
     mockPrisma.submittedBadges.deleteMany.mockReturnValue({ count: 0 });
     mockPrisma.submittedBadges.create.mockImplementation(({ data }) => ({ id: 1, ...data }));
+    mockGetResolver.mockReturnValue({});
     mockResolver.mockImplementation(() => ({ resolve: jest.fn().mockResolvedValue({ didDocument: {} }) }));
     mockVerifyCredential.mockResolvedValue({ verified: true });
     mockRequestVerifier.mockResolvedValue({ status: "valid" });
+  });
+
+  afterAll(() => {
+    process.env = OLD_ENV;
   });
 
   test("バッジが授与の中に入っている形（4.5）を受け付け、criteria.id をバッジクラス ID として保存する", async () => {
@@ -137,6 +146,7 @@ describe("POST /api/v1/submission_badge（Moodle 4.5 のバッジ）", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res._getJSONData().reason_code).toBe(102);
+    expect(res._getJSONData().reason_msg).toMatch(/^Error, validateOpenBadge, email and salt unmatch/);
     expect(mockRequestVerifier).not.toHaveBeenCalled();
     expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
   });
@@ -161,6 +171,20 @@ describe("POST /api/v1/submission_badge（Moodle 4.5 のバッジ）", () => {
       reason_code: 102,
       reason_msg: "OpenBadge verification temporarily unavailable",
     });
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+  });
+
+  test("検証サービスの URL が設定されていなければ、400・102 で保存しない", async () => {
+    delete process.env.openbadge_verifier_url;
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({
+      reason_code: 102,
+      reason_msg: "OpenBadge verification temporarily unavailable: verifier is not configured",
+    });
+    expect(mockRequestVerifier).not.toHaveBeenCalled();
     expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
   });
 

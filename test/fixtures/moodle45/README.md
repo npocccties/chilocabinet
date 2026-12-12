@@ -7,7 +7,7 @@
 | assertion.json | `/badges/assertion.php?b=<hash>&obversion=2`（授与。バッジと発行者が中に入っている） |
 | badge.json | `/badges/badge_json.php?id=2`（関連づけが2つあるバッジ） |
 | badge_without_alignments.json | `/badges/badge_json.php?id=1`（関連づけのないバッジ） |
-| badge_deleted.json | 削除したバッジの `/badges/badge_json.php?id=N`（4.5 は 200 でこのエラーを返す） |
+| badge_deleted.json | 存在しないバッジの `/badges/badge_json.php?id=N`（取ったのは ID 6。4.5 は 200 でこのエラーを返す） |
 | issuer.json | `/badges/issuer_json.php?id=2` |
 
 置き換えたもの：
@@ -18,4 +18,6 @@
 - 受け取り手 → `learner1@example.org` とソルト `badges1700000000` から、`recipient.identity` を計算し直した
 - 授与の中の画像（data URI）→ 1x1 の PNG
 
-それ以外の項目の名前・形・値は、取ったときのままです。
+それ以外の項目の名前・形・値（日時を含む）は、取ったときのままです。
+
+同じ内容の写しが、キャビネット（`chilocabinet` の `test/fixtures/moodle45/`）とウォレット（`chilowallet` の `test-server/fixtures/moodle45/`）にあります。片方を変えるときは、もう片方もそろえてください。

@@ -60,6 +60,11 @@ describe("POST /api/v1/badgelist", () => {
       ],
       msg: null,
     });
+    expect(mockPrisma.submittedBadges.groupBy).toHaveBeenCalledWith({
+      by: ["badgeClassId", "badgeName", "badgeIssuerName"],
+      _count: { _all: true, userID: true },
+      orderBy: [{ badgeIssuerName: "asc" }, { badgeName: "asc" }, { badgeClassId: "asc" }],
+    });
     expect(mockPrisma.submittedBadges.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { badgeClassId: BADGE_CLASS_ID, userIDInfo: { userID: { not: "" } } },
