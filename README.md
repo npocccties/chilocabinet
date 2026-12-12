@@ -27,6 +27,11 @@ docker compose -f docker-compose.dev-local.yml build
 docker compose -f docker-compose.dev-local.yml down -v
 ```
 
+Next.js 16 の開発サーバー（`npm run dev`）は Turbopack で動きます。WSL や Mac の Docker で、ファイルを変えても画面が更新されない場合は、webpack とポーリングで動かしてください。
+```
+WATCHPACK_POLLING=true npx next dev --webpack
+```
+
 コンテナ起動（キャビネットアプリ開始）
 ```
 docker compose -f docker-compose.dev-local.yml up -d
@@ -67,7 +72,7 @@ npm run dev
 npx prisma db pull
 ```
 
-2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。接続先（`DATABASE_URL`）は、Next.js と同じく `.env` などから読みます（`prisma.config.ts`）。
+2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。接続先（`DATABASE_URL`）は、Prisma 5 のときと同じく `.env` から読みます（`prisma.config.ts`）。Prisma 7 から DB には pg（`@prisma/adapter-pg`）でつなぐので、`DATABASE_URL` に付けた Prisma 独自の設定（`schema=`・`connection_limit`・`pool_timeout`）は効きません。
 ```
 npx prisma db seed
 ```

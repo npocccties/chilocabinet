@@ -27,7 +27,7 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
    ```
 1. 件数と、提出の内容のチェックサムを控えておく（手順 3 で比べる）。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id, submitted_at, badge_class_id)) from submitted_badges) checksum;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id collate \"C\", submitted_at, badge_class_id collate \"C\")) from submitted_badges) checksum;"'
    ```
 1. 移行に使うダンプを取る。終了コードを見て、最後に `dump OK` と出ることを確かめる（出なければ先に進まない）。
    ```
@@ -54,7 +54,8 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 1. `nginx.conf` に `ssl on;` が残っていないかを確かめる。残っていれば行を消し、`listen 443;` を `listen 443 ssl;` にする。直したら、nginx 1.30 で設定が通るかを確かめる。
    ```
    grep -n "ssl on\|listen 443" nginx.conf
-   docker run --rm --add-host chilocabinet:127.0.0.1 -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "$SSL_CERTS_DIR/signed.crt:/etc/nginx/conf.d/signed.crt:ro" -v "$SSL_CERTS_DIR/domain.key:/etc/nginx/conf.d/domain.key:ro" nginx:1.30 nginx -t
+   set -a; . ./.env; set +a   # .env の SSL_CERTS_DIR（証明書の場所）を読み込む
+   docker run --rm --add-host chilocabinet:127.0.0.1 -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "${SSL_CERTS_DIR:?}/signed.crt:/etc/nginx/conf.d/signed.crt:ro" -v "${SSL_CERTS_DIR:?}/domain.key:/etc/nginx/conf.d/domain.key:ro" nginx:1.30 nginx -t
    ```
    `SSL_CERTS_DIR` は `.env` に書いてある証明書の場所。`--add-host` は、設定の中の転送先（`chilocabinet`）を、確認のときだけ仮に解決するためのもの（ないと、設定が正しくても `host not found` で失敗する）。Basic 認証のファイルを別に置いている場合は、それも `-v` で同じ場所に渡す。
 
@@ -67,7 +68,7 @@ DB だけを先に起動してから流し込みます。
    docker network create db_network 2>/dev/null || true
    docker compose -f docker-compose.production-db.yml pull
    docker compose -f docker-compose.production-db.yml up -d
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'until pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done; postgres --version'
+   docker compose -f docker-compose.production-db.yml exec -T db timeout 120 sh -c 'until pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done; postgres --version'
    ```
    `postgres (PostgreSQL) 19.x` と出ることを確認する。`-h 127.0.0.1` は省かない（初回の起動では、表を作る間だけ一時的なサーバーがソケットで応答するので、付けないと準備ができる前に次へ進んでしまう）。
 1. ダンプを流し込む。空の表は `--clean` で消してから、ダンプの内容で作り直す。
@@ -76,7 +77,7 @@ DB だけを先に起動してから流し込みます。
    ```
 1. 件数とチェックサムを確認する。手順 2 で控えたものと同じであればよい。違ったら先に進まず、手順 3 の 2 からやり直す（`--clean` で入れ直せる）か、手順 5 で切り戻す。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id, submitted_at, badge_class_id)) from submitted_badges) checksum;"'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges, (select md5(string_agg(concat_ws(chr(124), user_id, badge_class_id, submitted_at, md5(badge_data)), NULL order by user_id collate \"C\", submitted_at, badge_class_id collate \"C\")) from submitted_badges) checksum;"'
    ```
 
 1. 統計情報を作り直す（版をまたぐダンプでは引き継がれないため）。
@@ -97,23 +98,34 @@ DB だけを先に起動してから流し込みます。
 13 のデータはそのまま残っているので、コードを戻して起動し直します。
 
 - 19 に切り替えたあとに提出されたバッジは、13 のデータにはありません。切り戻すと、その分は見えなくなります。切り戻すかどうかは、切り替えの直後（提出を受け付ける前）に決めるのが安全です。
-- 19 に入ったデータを 13 に戻す手順は用意していません（新しい版のダンプは、古い版に流し込めないことがあります）。19 で提出を受け付けたあとに切り戻すときは、止める前に、19 の 2 つの表を SQL として控えておきます。必要な行は、それを見て 13 に入れ直します。
-  ```
-  docker compose -f docker-compose.production.yml -p chilocabinet down
-  docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --inserts -t users -t submitted_badges' > ~/chilocabinet-pg19-data.sql && echo "dump OK"
-  ```
+- 19 に入ったデータを 13 に戻す手順は用意していません（新しい版のダンプは、古い版に流し込めないことがあります）。
 
-```
-./app_stop.sh
-git checkout <移行前のコミット>
-./app_start.sh
-```
+1. アプリを止める。
+   ```
+   docker compose -f docker-compose.production.yml -p chilocabinet down
+   ```
+1. 19 で提出を受け付けたあとなら、19 の 2 つの表を SQL として控える（必要な行は、あとでこれを見て 13 に入れ直す）。`dump OK` と出ることを確かめる。受け付ける前なら飛ばす。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --inserts -t users -t submitted_badges' > ~/chilocabinet-pg19-data.sql && echo "dump OK"
+   chmod 600 ~/chilocabinet-pg19-data.sql
+   ```
+1. DB を止める。`app_stop.sh` が取るバックアップは 19 の版で、13 には流し込めないので、ほかのバックアップと混ざらないよう別名にしておく。
+   ```
+   ./app_stop.sh
+   sudo mv /var/chilocabinet.dump /var/chilocabinet-pg19.dump
+   ```
+1. 移行前のコードに戻して起動する。`<移行前のタグ>` は、移行の前に動いていたタグ（またはコミット）。
+   ```
+   git checkout <移行前のタグ>
+   ./app_start.sh
+   ```
+   特定のタグやコミットを取り出すと、ブランチから外れた状態になる。あとで更新し直すときは、先に `git checkout <使っていたブランチ>` でブランチに戻ってから `git pull` する。
 
 ## 6. 後片付け
 
 しばらく運用して問題がなければ、13 のデータを消す（本番は `docker volume rm <プロジェクト名>_db_data`、開発環境は `postgresql/data/data`。`postgresql/data` の直下には `server_db_backup.sh` のダンプも出力されるので、フォルダごとは消さない）。消す前に、`/var/chilocabinet-pg13.dump` を別の場所に保管しておく。
 
-ダンプには利用者のメールアドレスとバッジのデータが入っているので、保管の期間が過ぎたら消す（`/var/chilocabinet-pg13.dump`、切り戻しで作った `~/chilocabinet-pg19-data.sql`）。
+ダンプには利用者のメールアドレスとバッジのデータが入っているので、保管の期間が過ぎたら消す（`/var/chilocabinet-pg13.dump`、切り戻しで作った `~/chilocabinet-pg19-data.sql` と `/var/chilocabinet-pg19.dump`）。
 
 ## 開発環境（docker-compose.dev-local.yml）
 

@@ -1,6 +1,5 @@
 import React from "react";
 
-
 import { Layout } from "@/components/Layout";
 import { BadgeList } from "@/components/pages/BadgeList";
 import { BadgeUserList } from "@/components/pages/BadgeUserList";

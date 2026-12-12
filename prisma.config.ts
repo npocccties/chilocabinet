@@ -1,9 +1,13 @@
-import { loadEnvConfig } from "@next/env";
+import { existsSync } from "node:fs";
+
 import { defineConfig } from "prisma/config";
 
 // Prisma CLI（generate・db pull・db seed など）の設定。Prisma 7 から接続先は schema ではなくここに書く。
-// Prisma 7 は .env を自動では読まないので、Next.js と同じ決まりで .env・.env.development などを読む。
-loadEnvConfig(process.cwd());
+// Prisma 7 は .env を自動では読まないので、Prisma 5 と同じく .env だけを読む（.env.production などは読まない）。
+// すでに環境変数で DATABASE_URL が渡されていれば、そちらを使う。
+if (existsSync(".env")) {
+  process.loadEnvFile(".env");
+}
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
