@@ -1,9 +1,9 @@
 import { Link, Flex, Box, Button, Spinner } from "@chakra-ui/react";
 import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
+import Encoding from 'encoding-japanese';
 import { MaterialReactTable } from 'material-react-table';
 import React, { useState, useEffect, useMemo } from "react";
-import Encoding from 'encoding-japanese';
 
 import {
   AppPage,
@@ -12,6 +12,7 @@ import {
   useAppState_BadgeUserList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+
 import { CsvExportFormData } from "../Data";
 
 //<---- バッジ提出者一覧画面コンポーネント ---->
@@ -457,15 +458,15 @@ export const BadgeUserList = () => {
                 enableHiding={false}
                 enableColumnActions={true}
                 initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiTablePaginationProps={{
+                muiPaginationProps={{
                   rowsPerPageOptions: [
                     {label: "10件", value: 10},
                     {label: "25件", value: 25},
                     {label: "50件", value: 50},
                     {label: "100件", value: 100},
                   ],
-                  labelRowsPerPage: "ページ表示数",
                 }}
+                localization={{ rowsPerPage: "ページ表示数" }}
                 muiSearchTextFieldProps={{
                   placeholder: "検索",
                   size: "small",
@@ -504,15 +505,15 @@ export const BadgeUserList = () => {
                 enableHiding={false}
                 enableColumnActions={true}
                 initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiTablePaginationProps={{
+                muiPaginationProps={{
                   rowsPerPageOptions: [
                     {label: "10件", value: 10},
                     {label: "25件", value: 25},
                     {label: "50件", value: 50},
                     {label: "100件", value: 100},
                   ],
-                  labelRowsPerPage: "ページ表示数",
                 }}
+                localization={{ rowsPerPage: "ページ表示数" }}
                 muiSearchTextFieldProps={{
                   placeholder: "検索",
                   size: "small",

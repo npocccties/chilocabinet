@@ -2,9 +2,9 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// 接続先（DATABASE_URL）は prisma.config.ts と lib/prisma.ts で渡す（Prisma 7 から schema には書けない）
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model Users {
