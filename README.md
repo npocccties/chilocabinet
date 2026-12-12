@@ -1,8 +1,12 @@
 # 1. 動作環境
 - OS: Unix 系（Windows では WSL 等をお使いください）
-- Node.js: v16.20.1
+- Node.js: v26（LTS）
+- PostgreSQL: 19（Docker のイメージ）
+- nginx: 1.30（Docker のイメージ）
 - Docker
 - Docker Compose (v2)
+
+PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
 
 # 2. setup
 git clone実行後、ルートディレクトリで以下のコマンドを実行します。

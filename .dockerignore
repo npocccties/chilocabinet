@@ -6,4 +6,5 @@ docker
 db
 .dockerignore
 .next
-.git
+.gitpostgresql
+image-versions.log

@@ -1,0 +1,86 @@
+# PostgreSQL 13 → 19 の移行手順
+
+基盤の更新（Next.js 16・Node 26・PostgreSQL 19・nginx 1.30）で、DB を PostgreSQL 13 から 19 に上げます。
+PostgreSQL はメジャー版が変わるとデータファイルに互換性がないので、ダンプを取って新しいボリュームに流し込みます。
+
+- 13 のデータ（本番は `db_data` ボリューム、開発環境は `postgresql/data`）は消さずに残し、切り戻しに使います。
+- 19 のデータは、本番は `db_data_pg19` ボリューム、開発環境は `postgresql/pg19` に置きます。
+- 本番の前に、検証環境で同じ手順を通してください。
+- この更新では `app_restart.sh` を使わず、この手順で進めてください。
+- nginx も 1.30 に上がります。`ssl on;` は廃止されたので、`nginx.conf` は `listen 443 ssl;` に書き換えてあります。サーバー上で `nginx.conf` を書き換えて使っている場合は、手順 2 でそちらも直します。
+
+## 1. 事前の準備
+
+1. 利用者に停止の時間を告知する（目安 30 分）。
+1. 移行前のコードで、DB のバックアップを取る。`/var/chilocabinet.dump` と、圧縮した控え（`DUMP_BACKUP_DIR`）ができる。
+   ```
+   ./server_db_backup.sh
+   ```
+1. ダンプを移行用に別名で控えておく。
+   ```
+   sudo cp /var/chilocabinet.dump /var/chilocabinet-pg13.dump
+   ```
+1. 件数を控えておく（手順 3 で比べる）。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
+   ```
+
+## 2. 停止とコードの更新
+
+1. キャビネットと DB を止める（`app_stop.sh` もバックアップを取ってから止める）。
+   ```
+   ./app_stop.sh
+   ```
+1. コードを更新する（リリースのブランチ、またはタグを取り出す）。
+   ```
+   git pull
+   ```
+1. `nginx.conf` に `ssl on;` が残っていないかを確かめる。残っていれば行を消し、`listen 443;` を `listen 443 ssl;` にする。直したら、nginx 1.30 で設定が通るかを確かめる。
+   ```
+   grep -n "ssl on\|listen 443" nginx.conf
+   docker run --rm -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "$SSL_CERTS_DIR/signed.crt:/etc/nginx/conf.d/signed.crt:ro" -v "$SSL_CERTS_DIR/domain.key:/etc/nginx/conf.d/domain.key:ro" nginx:1.30 nginx -t
+   ```
+   `SSL_CERTS_DIR` は `.env` に書いてある証明書の場所。Basic 認証のファイルを別に置いている場合は、それも `-v` で同じ場所に渡す。
+
+## 3. PostgreSQL 19 にデータを流し込む
+
+DB だけを先に起動してから流し込みます。
+
+1. DB だけを起動する。新しいボリュームなので、`sql/create_table.sql` で空の表ができる。
+   ```
+   docker network create db_network 2>/dev/null || true
+   docker compose -f docker-compose.production-db.yml pull
+   docker compose -f docker-compose.production-db.yml up -d
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done; postgres --version'
+   ```
+   `postgres (PostgreSQL) 19.x` と出ることを確認する。
+1. ダンプを流し込む。空の表は `--clean` で消してから、ダンプの内容で作り直す。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error' < /var/chilocabinet-pg13.dump
+   ```
+1. 件数を確認する。手順 1 で控えた件数と同じであればよい。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges;"'
+   ```
+
+## 4. 起動
+
+1. キャビネットを起動する。ベースイメージを pull し、イメージを作り直す。
+   ```
+   ./app_start.sh
+   ```
+1. 画面（学習者の一覧・バッジの一覧・提出者の一覧・CSV の書き出し）と、ウォレットからのバッジの提出を確認する。
+
+## 5. 切り戻し
+
+13 のデータはそのまま残っているので、コードを戻して起動し直します。
+
+```
+./app_stop.sh
+git checkout <移行前のコミット>
+./app_start.sh
+```
+
+## 6. 後片付け
+
+しばらく運用して問題がなければ、13 のデータを消す（本番は `docker volume rm <プロジェクト名>_db_data`、開発環境は `postgresql/data/data`。`postgresql/data` の直下には `server_db_backup.sh` のダンプも出力されるので、フォルダごとは消さない）。消す前に、`/var/chilocabinet-pg13.dump` を別の場所に保管しておく。
