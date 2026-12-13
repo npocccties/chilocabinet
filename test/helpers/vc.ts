@@ -1,6 +1,5 @@
 import { PassThrough } from "stream";
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const pngitxt = require("png-itxt");
 
 // 1x1 の透明な PNG（テスト用）

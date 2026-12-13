@@ -5,15 +5,13 @@ import { NextApiRequest, NextApiResponse } from "next";
 import { createRequest, createResponse } from "node-mocks-http";
 import { getResolver } from "web-did-resolver";
 
-
 import { requestVerifier } from "@/lib/openBadgeVerifier";
 import prisma from "@/lib/prisma";
+import handler from "@/pages/api/v1/submission_badge/index";
 import assertion45 from "@/test/fixtures/moodle45/assertion.json";
 import badge45 from "@/test/fixtures/moodle45/badge.json";
 import issuer45 from "@/test/fixtures/moodle45/issuer.json";
 import { bakeOpenBadgePng, buildVcJwt } from "@/test/helpers/vc";
-
-import handler from "./index";
 
 type ApiRequest = NextApiRequest & ReturnType<typeof createRequest>;
 type ApiResponse = NextApiResponse & ReturnType<typeof createResponse>;

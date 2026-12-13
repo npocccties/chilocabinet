@@ -2,9 +2,7 @@ import { NextApiRequest, NextApiResponse } from "next";
 import { createRequest, createResponse } from "node-mocks-http";
 
 import prisma from "@/lib/prisma";
-
-import handler from "./index";
-
+import handler from "@/pages/api/v1/badgelist/index";
 
 type ApiRequest = NextApiRequest & ReturnType<typeof createRequest>;
 type ApiResponse = NextApiResponse & ReturnType<typeof createResponse>;

@@ -5,8 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint pages share components lib",
-    "lint:fix": "eslint --fix pages share components lib",
+    "lint": "eslint pages share components lib test",
+    "lint:fix": "eslint --fix pages share components lib test",
     "cmd:start:dev": "node server.js",
     "test": "jest",
     "test:ci": "jest --ci"

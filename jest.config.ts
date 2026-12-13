@@ -7,6 +7,7 @@ const createJestConfig = nextJest({
 /** @type {import('jest').Config} */
 const customJestConfig = {
   moduleNameMapper: { "^@/(.*)$": "<rootDir>/$1" },
+  // テストは pages の外（test/ など）に置く。pages の下に置くと、Next.js がそのファイルも画面や API のルートとしてビルドする
   testMatch: ["**/?(*.)+(spec|test).[jt]s?(x)"],
   // テストは API（サーバー側）だけなので、ブラウザの環境はいらない
   testEnvironment: "node",
