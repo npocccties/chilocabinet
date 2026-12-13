@@ -9,6 +9,8 @@ import { requestVerifier } from "@/lib/openBadgeVerifier";
 import prisma from "@/lib/prisma";
 import handler from "@/pages/api/v1/submission_badge/index";
 import assertion45 from "@/test/fixtures/moodle45/assertion.json";
+import assertionNew53 from "@/test/fixtures/moodle53/assertion_new.json";
+import assertionUpgraded53 from "@/test/fixtures/moodle53/assertion_upgraded.json";
 import badge45 from "@/test/fixtures/moodle45/badge.json";
 import issuer45 from "@/test/fixtures/moodle45/issuer.json";
 import { bakeOpenBadgePng, buildVcJwt } from "@/test/helpers/vc";
@@ -210,5 +212,53 @@ describe("POST /api/v1/submission_badge（Moodle 4.5 のバッジ）", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res._getJSONData()).toEqual({ reason_code: 103, reason_msg: "VC expire time is over." });
+  });
+});
+
+describe("POST /api/v1/submission_badge（Moodle 5.3 のバッジ）", () => {
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env = { ...OLD_ENV, openbadge_verifier_url: "http://verifier.example.org/" };
+    mockPrisma.users.findFirst.mockResolvedValue({ userID: USER_ID });
+    mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => ops);
+    mockPrisma.submittedBadges.deleteMany.mockReturnValue({ count: 0 });
+    mockPrisma.submittedBadges.create.mockImplementation(({ data }) => ({ id: 1, ...data }));
+    mockGetResolver.mockReturnValue({});
+    mockResolver.mockImplementation(() => ({ resolve: jest.fn().mockResolvedValue({ didDocument: {} }) }));
+    mockVerifyCredential.mockResolvedValue({ verified: true });
+    mockRequestVerifier.mockResolvedValue({ status: "valid" });
+  });
+
+  afterAll(() => {
+    process.env = OLD_ENV;
+  });
+
+  // バッジクラス ID には criteria.id を使う。criteria.id の形は 4.5 から変わらないので、
+  // 4.5 から上げたバッジは、上げる前に提出されたものと同じ ID になる（同じ人の提出は 1 件にまとまる）
+  test.each([
+    ["4.5 から上げたバッジ", assertionUpgraded53, "https://lms53.example.org/badges/badgeclass.php?id=2", "テストコース (v1.0)", "2026-09-06T11:41:13+09:00"],
+    ["5.3 で新しく作ったバッジ", assertionNew53, "https://lms53.example.org/badges/badgeclass.php?id=20", "テストコース (v2.0)", "2026-12-12T18:34:20+09:00"],
+  ])("%s：criteria.id をバッジクラス ID として保存する", async (_label, assertion, badgeClassId, badgeName, issuedOn) => {
+    const res = await submit(await vcFor(assertion));
+
+    expect(res.statusCode).toBe(200);
+    expect(res._getJSONData()).toEqual({ reason_code: 0, reason_msg: "success" });
+    expect(mockRequestVerifier).toHaveBeenCalledWith("http://verifier.example.org/", assertion);
+    expect(mockPrisma.submittedBadges.deleteMany).toHaveBeenCalledWith({
+      where: { userID: USER_ID, badgeClassId },
+    });
+    expect(mockPrisma.submittedBadges.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        badgeName,
+        badgeClassId,
+        badgeEMail: LEARNER_EMAIL,
+        badgeIssuerName: "テスト用の発行者",
+        badgeDescription: "テストコースが完了したら授与",
+        badgeIssuedOn: new Date(issuedOn),
+      }),
+    });
+    expect(mockAxiosGet).not.toHaveBeenCalled();
   });
 });
