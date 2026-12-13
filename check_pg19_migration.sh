@@ -6,9 +6,15 @@ DIR=$(cd $(dirname $0); pwd)
 cd $DIR
 # DB の compose は -p を付けずに起動するので、compose が使うプロジェクト名（.env の COMPOSE_PROJECT_NAME も含めて解決したもの）を使う。
 # 取れないときは、compose の既定（ディレクトリ名を小文字にしたもの）にする
-DB_PROJECT=$(docker compose -f docker-compose.production-db.yml config --format json 2>/dev/null | sed -n 's/^ *"name": *"\([^"]*\)".*/\1/p' | head -1)
+# （JSON の一番上の階層の "name" だけを拾う。ネットワークやボリュームの "name" は、より深く字下げされている）
+DB_PROJECT=$(docker compose -f docker-compose.production-db.yml config --format json 2>/dev/null | sed -n 's/^  "name": *"\([^"]*\)".*/\1/p' | head -1)
 if [ -z "$DB_PROJECT" ]; then
     DB_PROJECT=$(basename "$DIR" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_-]//g')
+fi
+# Docker に問い合わせられないときは、確かめられないので止める（素通りさせない）
+if ! docker volume ls -q >/dev/null 2>&1; then
+    echo "ERROR: Docker からボリュームの一覧を取れないため、19 への移行が済んでいるかを確かめられません。何も変えずに止めます。"
+    exit 1
 fi
 OLD=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data)
 NEW=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data_pg19)
