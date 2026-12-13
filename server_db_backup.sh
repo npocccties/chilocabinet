@@ -3,7 +3,8 @@ echo $0
 DIR=$(cd $(dirname $0); pwd)
 echo $DIR
 cd $DIR
-source ./.env
+# /bin/sh（dash など）でも読めるよう、source ではなく . を使う
+. ./.env
 BACKUP_FILE="${DIR}/postgresql/data/chilocabinet.dump"
 # 失敗したダンプで前のバックアップを上書きしないよう、一時ファイルに取り、成功したときだけ置き換えて控えに回す
 if docker compose -f docker-compose.production-db.yml exec -T db pg_dump -h 127.0.0.1 \
