@@ -3,7 +3,14 @@ echo $0
 DIR=$(cd $(dirname $0); pwd)
 echo $DIR
 cd $DIR
-source ./.env
+# /bin/sh（dash など）でも読めるよう、source ではなく . を使う
+. ./.env
+
+# 控えの置き場所がないと、ルートの直下に作ったり消したりしてしまうので止める
+if [ -z "$DUMP_BACKUP_DIR" ]; then
+    echo "DUMP_BACKUP_DIR が .env にないため、DBのバックアップファイルの圧縮は行いません。"
+    exit 1
+fi
 
 PATH=/usr/local/sbin:/usr/bin:/bin
 
@@ -27,7 +34,7 @@ echo $DATE
 sudo mkdir -p ${DUMP_BACKUP_DIR}
 DUMP_BACKUP_PATH="${DUMP_BACKUP_DIR}/${DUMP_FNAME}_${DATE}.tar.gz"
 echo $DUMP_BACKUP_PATH
-sudo rm -rf $DUMP_BACKUP_PATH >& /dev/null
+sudo rm -rf $DUMP_BACKUP_PATH >/dev/null 2>&1
 sudo tar zcf $DUMP_BACKUP_PATH ${DUMP_FNAME}
 
 # 削除する日付を取得する

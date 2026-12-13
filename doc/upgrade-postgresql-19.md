@@ -72,7 +72,7 @@ PostgreSQL はメジャー版が変わるとデータファイルに互換性が
 
 DB だけを先に起動してから流し込みます。
 
-1. DB だけを起動する。新しいボリュームなので、`sql/create_table.sql` で空の表ができる。
+1. DB だけを起動する。新しいボリュームなので、`sql/create_table.sql` で空の表ができる。前に移行して切り戻したことがあるときは、手順 5 の最後のとおり 19 のボリュームを消してあることを確かめてから起動する（`docker volume ls | grep db_data_pg19` で何も出ない）。
    ```
    docker network create db_network 2>/dev/null || true
    docker compose -f docker-compose.production-db.yml pull
@@ -122,6 +122,10 @@ DB だけを先に起動してから流し込みます。
    ```
    ( set -a; . ./.env; set +a; f="${DUMP_BACKUP_DIR:?}/chilocabinet.dump_$(date +%Y%m%d).tar.gz"; [ -e "$f" ] && sudo mv "$f" "${f%.tar.gz}-pg13.tar.gz"; true )
    ./app_stop.sh
+   ls -l --time-style=full-iso /var/chilocabinet.dump
+   ```
+   `ls` の時刻が今であることを確かめてから、19 のバックアップを別名にする。時刻が古いときは、`app_stop.sh` のバックアップが失敗していて、`/var/chilocabinet.dump` は前に取ったものなので、付け替えずに次へ進む（19 のデータの控えは、手順 5 の 2 で取ったもの）。
+   ```
    sudo mv /var/chilocabinet.dump /var/chilocabinet-pg19.dump
    ( set -a; . ./.env; set +a; f="${DUMP_BACKUP_DIR:?}/chilocabinet.dump_$(date +%Y%m%d).tar.gz"; [ -e "$f" ] && sudo mv "$f" "${f%.tar.gz}-pg19.tar.gz"; true )
    ```
@@ -131,6 +135,12 @@ DB だけを先に起動してから流し込みます。
    ./app_start.sh
    ```
    特定のタグやコミットを取り出すと、ブランチから外れた状態になる。あとで更新し直すときは、先に `git checkout <使っていたブランチ>` でブランチに戻ってから `git pull` する。
+1. 19 のボリュームを消す。残しておくと、あとで移行し直すときに、確認（`check_pg19_migration.sh`）が移行済みと見なして通り、古い 19 のデータで動き始めてしまう。19 で提出を受け付けていたときは、手順 5 の 2 の控えがあることを確かめてから消す。名前は `docker volume ls` で確かめる（13 の `<プロジェクト名>_db_data` は消さない）。
+   ```
+   docker volume ls | grep db_data
+   docker volume rm <プロジェクト名>_db_data_pg19
+   ```
+   移行し直すときは、この手順書の 1 から通す（手順 3 で、空の 19 の DB から作り直す）。
 
 ## 移行の前に、新しいコードで 19 の DB を起動してしまったとき
 
