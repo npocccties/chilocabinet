@@ -26,7 +26,7 @@ services:
       - db
 
   db:
-    image: postgres:13
+    image: postgres:19
     hostname: db
     env_file:
       - ./.env
@@ -37,11 +37,11 @@ services:
       - POSTGRES_DB=$DB_NAME
       - POSTGRES_USER=$DB_USER
       - POSTGRES_PASSWORD=$DB_PASS
-      - PGDATA=/var/lib/postgresql/data/pgdata
     ports:
       - 5433:5432
     volumes:
-      - ./postgresql/data:/var/lib/postgresql
+      # 13 のデータ（./postgresql/data）は残し、19 は別の場所に置く
+      - ./postgresql/pg19:/var/lib/postgresql
       - ./sql:/docker-entrypoint-initdb.d
 
   # Open Badge 検証サービス（openbadges-validator-core）。本番と同じ構成をローカルでも使う。

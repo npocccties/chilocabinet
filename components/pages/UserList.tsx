@@ -336,21 +336,21 @@ export const UserList = () => {
                 data={tableData == null ? [] : tableData}
                 enableRowNumbers
                 globalFilterFn="contains"
-                rowNumberMode={"original"}
+                rowNumberDisplayMode={"original"}
                 enableDensityToggle={false}
                 enableFullScreenToggle={false}
                 enableColumnFilters={false}
                 enableHiding={false}
                 initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiTablePaginationProps={{
+                muiPaginationProps={{
                   rowsPerPageOptions: [
                     {label: "10件", value: 10},
                     {label: "25件", value: 25},
                     {label: "50件", value: 50},
                     {label: "100件", value: 100},
                   ],
-                  labelRowsPerPage: "ページ表示数",
                 }}
+                localization={{ rowsPerPage: "ページ表示数" }}
                 muiSearchTextFieldProps={{
                   placeholder: "検索",
                   size: "small",
@@ -389,15 +389,15 @@ export const UserList = () => {
                 enableHiding={false}
                 enableColumnActions={true}
                 initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiTablePaginationProps={{
+                muiPaginationProps={{
                   rowsPerPageOptions: [
                     {label: "10件", value: 10},
                     {label: "25件", value: 25},
                     {label: "50件", value: 50},
                     {label: "100件", value: 100},
                   ],
-                  labelRowsPerPage: "ページ表示数",
                 }}
+                localization={{ rowsPerPage: "ページ表示数" }}
                 muiSearchTextFieldProps={{
                   placeholder: "検索",
                   size: "small",

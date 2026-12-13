@@ -1,4 +1,3 @@
-import { dateSchema } from "@/lib/validation";
 import {
   Grid,
   FormControl,
@@ -19,16 +18,20 @@ import {
   Button,
   useCheckboxGroup,
   useRadioGroup,
+  type RadioProps,
 } from "@chakra-ui/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { isAfter, isSameDay } from "date-fns";
 import React, { useState, useEffect } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, type Resolver } from "react-hook-form";
 import { z } from "zod";
+
+import { dateSchema } from "@/lib/validation";
+
 import { CsvExportFormData } from "../Data";
 
 type Props = {
-  cancelRef: React.MutableRefObject<undefined>;
+  cancelRef: React.RefObject<HTMLButtonElement>;
   onCloseDialog: (yesno: boolean | null, formData?: {}) => Promise<void>;
   color1: string;
   color2: string;
@@ -80,7 +83,11 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
     control,
     reset,
     formState: { errors },
-  } = useForm<CsvExportFormData>({ resolver: zodResolver(formSchema) });
+  } = useForm<CsvExportFormData>({
+    // スキーマが確かめるのは日付の 2 項目だけで、フォームの型と一致しない。@hookform/resolvers 5 から型の照合が
+    // 厳しくなったので、型だけフォームに合わせる（動きは前と同じ）
+    resolver: zodResolver(formSchema) as unknown as Resolver<CsvExportFormData>,
+  });
   const constTrainingFlags: string[] = [
     'リアルタイム・オンライン',
     '対面',
@@ -104,6 +111,12 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
     'Shift-JIS',
   ];
   const { value: encode, getRadioProps: getEncodeProps } = useRadioGroup({defaultValue: initEncoding});
+  // React 19 の型では、useRadioGroup が返す input 用の props（onInput など）と、Radio の props の型が合わない。
+  // Radio に必要なもの（名前・値・選択の状態・変更の処理）だけを渡す
+  const encodeRadioProps = (value: string): RadioProps => {
+    const props = getEncodeProps({ value });
+    return { name: props.name, value: props.value as string, isChecked: props.isChecked, onChange: props.onChange };
+  };
 
   useEffect(() => {
     reset({
@@ -190,7 +203,7 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
                         <Stack direction="row" wrap="wrap" spacing={6}>
                           {constTrainingFlags &&
                             constTrainingFlags.map((val) => (
-                              <Checkbox {...getTrainingFlagsProps({ value: val })}>
+                              <Checkbox key={val} {...getTrainingFlagsProps({ value: val })}>
                                 {val}
                               </Checkbox>
                             ))}
@@ -254,7 +267,7 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
                         <Stack direction="row" wrap="wrap" spacing={6}>
                           {constTrainingThemes &&
                             constTrainingThemes.map((val) => (
-                              <Checkbox {...getTrainingThemesProps({ value: val })}>
+                              <Checkbox key={val} {...getTrainingThemesProps({ value: val })}>
                                 {val}
                               </Checkbox>
                             ))}
@@ -278,7 +291,7 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
                         <Stack direction="row" wrap="wrap" spacing={6}>
                           {constEncoding &&
                             constEncoding.map((val) => (
-                              <Radio {...getEncodeProps({ value: val })}>
+                              <Radio key={val} {...encodeRadioProps(val)}>
                                 {val}
                               </Radio>
                             ))}

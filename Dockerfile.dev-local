@@ -1,4 +1,4 @@
-FROM node:20-alpine3.18
+FROM node:26-alpine
 
 RUN apk add g++ make py3-pip
 
@@ -6,10 +6,9 @@ WORKDIR /app/
 
 COPY ./ /app/
 RUN apk add --no-cache git
-RUN npm install -g npm@10.3.0
 RUN npm install -g node-gyp
-RUN npm upgrade --save --legacy-peer-deps
-RUN npm install
+# 依存は lock ファイルの版で入れる（版を固定する方針）
+RUN npm ci
 
 # RUN yarn install
 # RUN yarn run build

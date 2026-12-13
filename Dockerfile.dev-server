@@ -1,7 +1,8 @@
 # NOTE: ref https://github.com/vercel/next.js/tree/canary/examples/with-docker-multi-env
 
 # base stage
-FROM node:20-alpine3.18 AS base
+# Node は 26 系（LTS）の最新のパッチ版を使う。本番は app_start.sh が、ビルドの前にイメージを pull する
+FROM node:26-alpine AS base
 
 # deps stage
 FROM base AS deps
@@ -10,13 +11,9 @@ RUN apk add g++ make py3-pip
 
 WORKDIR /app
 
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* ./
-RUN \
-  if [ -f yarn.lock ]; then yarn --frozen-lockfile; \
-  elif [ -f package-lock.json ]; then npm ci; \
-  elif [ -f pnpm-lock.yaml ]; then yarn global add pnpm && pnpm i --frozen-lockfile; \
-  else echo "Lockfile not found." && exit 1; \
-  fi
+COPY package.json package-lock.json ./
+# Node 26 のイメージには yarn が入っていないので、npm の lock ファイルで入れる
+RUN npm ci
 
 # builder stage
 FROM base AS builder
@@ -26,7 +23,7 @@ COPY . .
 COPY .env.production .env.production
 
 RUN npx prisma generate
-RUN yarn build
+RUN npm run build
 
 # runner stage
 FROM base AS runner
@@ -41,6 +38,7 @@ COPY --from=builder /app/public ./public
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/.env.production ./
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
+COPY --from=builder --chown=nextjs:nodejs /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 #COPY --from=builder /app/node_modules/prisma/prisma/client ./node_modules/prisma/prisma/client
@@ -52,4 +50,4 @@ EXPOSE 3000
 ENV PORT 3000
 ENV HOSTNAME localhost
 
-CMD ["yarn", "cmd:start:dev"]
+CMD ["npm", "run", "cmd:start:dev"]

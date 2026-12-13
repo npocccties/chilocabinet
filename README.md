@@ -1,8 +1,14 @@
 # 1. 動作環境
 - OS: Unix 系（Windows では WSL 等をお使いください）
-- Node.js: v16.20.1
+- Node.js: v26.13.1 以上の 26 系（LTS）
+- PostgreSQL: 19（Docker のイメージ）
+- nginx: 1.30（Docker のイメージ）
 - Docker
 - Docker Compose (v2)
+
+本番の起動（`app_start.sh`）では、そのたびに Node・PostgreSQL・nginx のイメージを pull し、同じ系の新しいパッチ版を取り込みます。使ったイメージの版は `image-versions.log` に記録されます。
+
+PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
 
 # 2. setup
 git clone実行後、ルートディレクトリで以下のコマンドを実行します。
@@ -16,6 +22,18 @@ makeコマンドがインストールされていない場合は、適宜イン�
 コンテナのビルド
 ```
 docker compose -f docker-compose.dev-local.yml build
+```
+
+基盤の更新（Node 26・Next.js 16 など）の前から開発環境を使っている場合は、依存を入れたボリューム（`node_modules`）に古い版が残ります。ビルドの前に、ボリュームごと消してください。
+```
+docker compose -f docker-compose.dev-local.yml down -v
+```
+
+`next-env.d.ts` は Next.js が作り直すファイルなので、Git の管理から外しています。`next dev`・`next build` の前に型のチェック（`npx tsc --noEmit`）やエディターの型の表示を使うときは、先に `npx next typegen` を実行してください。
+
+Next.js 16 の開発サーバー（`npm run dev`）は Turbopack で動きます。WSL や Mac の Docker で、ファイルを変えても画面が更新されない場合は、webpack とポーリングで動かしてください。
+```
+WATCHPACK_POLLING=true npx next dev --webpack
 ```
 
 コンテナ起動（キャビネットアプリ開始）
@@ -58,7 +76,7 @@ npm run dev
 npx prisma db pull
 ```
 
-2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。
+2. 立ち上げたDBコンテナへダミーデータを反映する場合は、以下のコマンドを使用してください。seed は表の全件を消してから入れ直すので、実行の前に、表示される接続先が開発用の DB であることを確かめてください。接続先（`DATABASE_URL`）は、Prisma 5 のときと同じく `.env` から読みます（`prisma.config.ts`）。Prisma 7 から DB には pg（`@prisma/adapter-pg`）でつなぐので、`DATABASE_URL` に付けた Prisma 独自の設定（`schema=`・`connection_limit`・`pool_timeout`）は効きません。
 ```
 npx prisma db seed
 ```

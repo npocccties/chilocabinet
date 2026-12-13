@@ -5,13 +5,14 @@ import { verifyCredential } from "did-jwt-vc";
 import { Resolver } from "did-resolver";
 import { getResolver } from "web-did-resolver"
 
-import type { NextApiRequest, NextApiResponse } from "next";
 
 import { badgeDataRetryConfig, openbadgeVerifyRetryConfig, resolveDIDRetryConfig } from "@/configs/retry";
 import {loggerError, loggerWarn, loggerInfo, loggerDebug } from "@/lib/logger";
 import { requestVerifier } from "@/lib/openBadgeVerifier";
 import prisma from "@/lib/prisma";
 import { retryRequest, retryRequestForBadgeVerify } from "@/lib/retryRequest";
+
+import type { NextApiRequest, NextApiResponse } from "next";
 
 const Through = require("stream").PassThrough;
 const { setTimeout } = require('timers/promises');

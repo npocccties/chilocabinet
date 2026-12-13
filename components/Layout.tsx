@@ -10,7 +10,7 @@ export interface LayoutProps {
   align?: string;
 }
 
-export const Layout: React.VFC<LayoutProps> = ({ children, maxW, textAlign, align }) => {
+export const Layout: React.FC<LayoutProps> = ({ children, maxW, textAlign, align }) => {
   const { onOpen: onOpen} = useDisclosure();
   return (
     <Flex minHeight={"100vh"} direction={"column"}>
