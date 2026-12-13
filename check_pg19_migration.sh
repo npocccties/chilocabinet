@@ -4,20 +4,18 @@
 # app_start.sh と app_stop.sh の最初に呼ぶ（止める前に気づけるように）。
 DIR=$(cd $(dirname $0); pwd)
 cd $DIR
-# DB の compose は -p を付けずに起動するので、compose が使うプロジェクト名（.env の COMPOSE_PROJECT_NAME も含めて解決したもの）を使う。
-# 取れないときは、compose の既定（ディレクトリ名を小文字にしたもの）にする
-# （JSON の一番上の階層の "name" だけを拾う。ネットワークやボリュームの "name" は、より深く字下げされている）
-DB_PROJECT=$(docker compose -f docker-compose.production-db.yml config --format json 2>/dev/null | sed -n 's/^  "name": *"\([^"]*\)".*/\1/p' | head -1)
-if [ -z "$DB_PROJECT" ]; then
-    DB_PROJECT=$(basename "$DIR" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_-]//g')
-fi
-# Docker に問い合わせられないときは、確かめられないので止める（素通りさせない）
-if ! docker volume ls -q >/dev/null 2>&1; then
-    echo "ERROR: Docker からボリュームの一覧を取れないため、19 への移行が済んでいるかを確かめられません。何も変えずに止めます。"
+# 確かめられないときは、素通りさせずに止める
+fail_unchecked() {
+    echo "ERROR: $1ため、19 への移行が済んでいるかを確かめられません。何も変えずに止めます。"
     exit 1
-fi
-OLD=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data)
-NEW=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data_pg19)
+}
+# DB の compose は -p を付けずに起動するので、compose が使うプロジェクト名（.env の COMPOSE_PROJECT_NAME も含めて解決したもの）を使う。
+# （JSON の一番上の階層の "name" だけを拾う。ネットワークやボリュームの "name" は、より深く字下げされている）
+# 取れないときに別の名前で探すと、13 のデータを見落として通ってしまうので止める
+DB_PROJECT=$(docker compose -f docker-compose.production-db.yml config --format json 2>/dev/null | sed -n 's/^  "name": *"\([^"]*\)".*/\1/p' | head -1)
+[ -n "$DB_PROJECT" ] || fail_unchecked "compose のプロジェクト名を取れない（docker compose -f docker-compose.production-db.yml config が失敗した）"
+OLD=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data 2>/dev/null) || fail_unchecked "Docker からボリュームの一覧を取れない"
+NEW=$(docker volume ls -q --filter "label=com.docker.compose.project=${DB_PROJECT}" --filter label=com.docker.compose.volume=db_data_pg19 2>/dev/null) || fail_unchecked "Docker からボリュームの一覧を取れない"
 if [ -n "$OLD" ] && [ -z "$NEW" ]; then
     echo "ERROR: PostgreSQL 13 のデータがあり、19 への移行がまだです。何も変えずに止めます。"
     echo "       doc/upgrade-postgresql-19.md の手順で移行してください（移行前のコードに戻すときは、git checkout で戻してから実行）。"
