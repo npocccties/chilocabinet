@@ -9,11 +9,14 @@ import {
     useAppState_Page,
 } from "@/share/store/appState/main";
 
+import type { PageLoginUser } from "@/lib/auth";
+
 type Props = {
   onOpen: () => void;
+  loginUser?: PageLoginUser;
 };
 
-export const Header: React.FC<Props> = () => {
+export const Header: React.FC<Props> = ({ loginUser }) => {
 
   const [appStatePage, setAppStatePage] = useAppState_Page(); 
 
@@ -91,6 +94,13 @@ export const Header: React.FC<Props> = () => {
             ヘルプ<ExternalLinkIcon/>
           </Link>
         </Box>
+        {loginUser && (
+          <Box style={StyleHeaderSelectorOff}>
+            {loginUser.displayName && <Box as="span" mr={3}>{loginUser.displayName}</Box>}
+            {/* ログアウトは画面を移るので、Next.js の画面内の移動ではなく、ふつうのリンクにする */}
+            <Link href="/logout">ログアウト</Link>
+          </Box>
+        )}
       </Flex>
     </Box>
   );

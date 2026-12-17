@@ -13,7 +13,6 @@ services:
       - ${SSL_CERTS_DIR}/signed.crt:/etc/nginx/conf.d/signed.crt
       - ${SSL_CERTS_DIR}/domain.key:/etc/nginx/conf.d/domain.key
       - ./50x.html:/usr/share/nginx/html/50x.html
-      - ./authfile/.htpasswd:/etc/nginx/.htpasswd
     depends_on:
       - app
     restart: always

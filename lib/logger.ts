@@ -1,7 +1,8 @@
 import pino from "pino";
 
 const pinoConfig = {
-  level: process.env.LOG_LEVEL,
+  // 未設定のとき（ビルドや CI など）は README の既定値の info にする
+  level: process.env.LOG_LEVEL || "info",
   formatters: {
     level: (label: string) => {
       return {

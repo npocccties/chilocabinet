@@ -6,12 +6,17 @@ import { BadgeUserList } from "@/components/pages/BadgeUserList";
 import { Dialog } from "@/components/pages/Dialog";
 import { TopPage } from "@/components/pages/TopPage";
 import { UserList } from "@/components/pages/UserList";
+import { PageLoginUser, requireStaffPage } from "@/lib/auth";
 
-import type { NextPage } from "next";
+import type { GetServerSideProps, NextPage } from "next";
 
-const Home: NextPage = () => {
+type Props = {
+  loginUser: PageLoginUser;
+};
+
+const Home: NextPage<Props> = ({ loginUser }) => {
   return (
-    <Layout maxW="container.xl">
+    <Layout maxW="container.xl" loginUser={loginUser}>
       <TopPage />
       <UserList />
       <BadgeList />
@@ -20,5 +25,8 @@ const Home: NextPage = () => {
     </Layout>
   );
 };
+
+// 職員だけが開ける（未ログインはログインへ、職員でなければ「使う権限がない」画面へ）
+export const getServerSideProps: GetServerSideProps<Props> = requireStaffPage;
 
 export default Home;

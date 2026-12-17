@@ -1,3 +1,4 @@
+import { withStaffApi } from "@/lib/auth";
 import {loggerError, loggerInfo, loggerDebug } from "@/lib/logger";
 import prisma from "@/lib/prisma";
 
@@ -5,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 //<---- API 能力バッジ一覧情報取得・CSVエクスポート情報取得 ---->
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
 
   loggerDebug(req.body);
   loggerInfo("API badgelist, get info start.");
@@ -66,3 +67,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   return;
 }
+
+// 職員だけが呼べる（未ログインは 401、職員でなければ 403）
+export default withStaffApi(handler);
