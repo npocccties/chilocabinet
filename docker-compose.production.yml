@@ -21,8 +21,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.production
-    ports:
-      - "3000:3000"
+    # サーバーの外には開けない（nginx だけがコンテナどうしのネットワークでつなぐ）。
+    # 開けると、nginx の暗号化とアクセスの回数の制限を通らずにアプリへつなげてしまう
     networks:
       - app_network
       - db_network
