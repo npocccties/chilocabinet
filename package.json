@@ -6,7 +6,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint proxy.ts pages share components lib test",
-    "lint:fix": "eslint --fix pages share components lib test",
+    "lint:fix": "eslint --fix proxy.ts pages share components lib test",
     "cmd:start:dev": "node server.js",
     "test": "jest",
     "test:ci": "jest --ci"

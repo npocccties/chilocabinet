@@ -10,6 +10,14 @@ export type LoginUser = {
 
 export const SESSION_COOKIE = "session_cookie";
 
+// 鍵の設定の誤りは、リクエストのたびにログに出すと溢れるので、起動してから 1 回だけ出す
+let keyErrorLogged = false;
+const logKeyErrorOnce = (message: string) => {
+  if (keyErrorLogged) return;
+  keyErrorLogged = true;
+  loggerError(message);
+};
+
 // 公開鍵は、環境変数の値ごとに 1 回だけ読み込む（リクエストのたびに読み直さない）
 let cachedKey: { source: string; key: Promise<CryptoKey> } | undefined;
 
@@ -35,7 +43,7 @@ export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUs
 
   const keyBase64 = process.env.orthros_login_key_base64;
   if (!keyBase64) {
-    loggerError("ログインの公開鍵（orthros_login_key_base64）が設定されていません");
+    logKeyErrorOnce("ログインの公開鍵（orthros_login_key_base64）が設定されていません");
     return null;
   }
 
@@ -43,7 +51,7 @@ export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUs
   try {
     publicKey = await publicKeyOf(keyBase64);
   } catch {
-    loggerError("ログインの公開鍵（orthros_login_key_base64）を読み込めません。PEM の SPKI を base64 にした値か確かめてください");
+    logKeyErrorOnce("ログインの公開鍵（orthros_login_key_base64）を読み込めません。PEM の SPKI を base64 にした値か確かめてください");
     return null;
   }
 
