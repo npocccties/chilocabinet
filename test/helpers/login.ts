@@ -32,6 +32,31 @@ export const signLoginJwt = async (
     .sign(options.privateKey ?? privateKey);
 };
 
+// 期限（exp）のない JWT
+export const signLoginJwtWithoutExp = async (claims: LoginClaims): Promise<string> => {
+  const { privateKey } = await getKeyPair();
+  return new SignJWT(claims as Record<string, unknown>)
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuedAt()
+    .sign(privateKey);
+};
+
+// 署名のない JWT（alg: none）
+export const unsignedLoginJwt = (claims: LoginClaims): string => {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  return `${encode({ alg: "none", typ: "JWT" })}.${encode({ ...claims, exp })}.`;
+};
+
+// 公開鍵（PEM）を共通鍵にして HS256 で署名した JWT（アルゴリズムの取り違えを狙う攻撃）
+export const hs256LoginJwtWithPublicKey = async (claims: LoginClaims): Promise<string> => {
+  const pem = Buffer.from(await loginPublicKeyBase64(), "base64");
+  return new SignJWT(claims as Record<string, unknown>)
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setExpirationTime("1h")
+    .sign(new Uint8Array(pem));
+};
+
 // 別の鍵で署名した JWT（署名の誤りを試す）
 export const signLoginJwtWithOtherKey = async (claims: LoginClaims): Promise<string> => {
   const other = await generateKeyPair("RS256");

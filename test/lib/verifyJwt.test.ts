@@ -1,5 +1,12 @@
 import { verifyLoginJwt } from "@/lib/verifyJwt";
-import { loginPublicKeyBase64, signLoginJwt, signLoginJwtWithOtherKey } from "@/test/helpers/login";
+import {
+  hs256LoginJwtWithPublicKey,
+  loginPublicKeyBase64,
+  signLoginJwt,
+  signLoginJwtWithOtherKey,
+  signLoginJwtWithoutExp,
+  unsignedLoginJwt,
+} from "@/test/helpers/login";
 
 jest.mock("@/lib/logger", () => ({
   loggerError: jest.fn(),
@@ -38,6 +45,22 @@ describe("verifyLoginJwt", () => {
     await expect(verifyLoginJwt("not-a-jwt")).resolves.toBeNull();
     await expect(verifyLoginJwt(await signLoginJwt({ displayName: "テスト 職員" }))).resolves.toBeNull();
     await expect(verifyLoginJwt(await signLoginJwt({ eppn: 123 }))).resolves.toBeNull();
+  });
+
+  test("期限（exp）のない JWT は受け付けない", async () => {
+    await expect(verifyLoginJwt(await signLoginJwtWithoutExp({ eppn: "staff1@example.org" }))).resolves.toBeNull();
+  });
+
+  test("RS256 以外（署名なしの alg: none、公開鍵を共通鍵にした HS256）は受け付けない", async () => {
+    await expect(verifyLoginJwt(unsignedLoginJwt({ eppn: "staff1@example.org" }))).resolves.toBeNull();
+    await expect(verifyLoginJwt(await hs256LoginJwtWithPublicKey({ eppn: "staff1@example.org" }))).resolves.toBeNull();
+  });
+
+  test("公開鍵の値が壊れていれば null（ログに原因を出す）", async () => {
+    const token = await signLoginJwt({ eppn: "staff1@example.org" });
+    process.env.orthros_login_key_base64 = Buffer.from("not a key").toString("base64");
+
+    await expect(verifyLoginJwt(token)).resolves.toBeNull();
   });
 
   test("公開鍵が設定されていなければ null", async () => {

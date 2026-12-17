@@ -10,10 +10,25 @@ export type LoginUser = {
 
 export const SESSION_COOKIE = "session_cookie";
 
+// 公開鍵は、環境変数の値ごとに 1 回だけ読み込む（リクエストのたびに読み直さない）
+let cachedKey: { source: string; key: Promise<CryptoKey> } | undefined;
+
+const publicKeyOf = (keyBase64: string): Promise<CryptoKey> => {
+  if (!cachedKey || cachedKey.source !== keyBase64) {
+    const key = importSPKI(Buffer.from(keyBase64, "base64").toString("utf8"), "RS256");
+    // 読み込みに失敗した鍵は覚えておかない（設定を直したら読み直せるように）
+    key.catch(() => {
+      if (cachedKey?.key === key) cachedKey = undefined;
+    });
+    cachedKey = { source: keyBase64, key };
+  }
+  return cachedKey.key;
+};
+
 /**
  * ログインの JWT を確かめ、ログインした人を返す。
- * 署名（RS256、公開鍵は環境変数 orthros_login_key_base64 の base64 の SPKI）・期限・eppn のどれかが
- * 正しくなければ null を返す。JWT の中身（氏名など）はログに出さない。
+ * 署名（RS256 だけ。公開鍵は環境変数 orthros_login_key_base64 の base64 の SPKI）・期限（exp は必須）・
+ * eppn のどれかが正しくなければ null を返す。JWT の中身（氏名など）はログに出さない。
  */
 export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUser | null> => {
   if (!token) return null;
@@ -24,9 +39,17 @@ export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUs
     return null;
   }
 
+  let publicKey: CryptoKey;
   try {
-    const publicKey = await importSPKI(Buffer.from(keyBase64, "base64").toString("utf8"), "RS256");
-    const { payload } = await jwtVerify(token, publicKey, { algorithms: ["RS256"] });
+    publicKey = await publicKeyOf(keyBase64);
+  } catch {
+    loggerError("ログインの公開鍵（orthros_login_key_base64）を読み込めません。PEM の SPKI を base64 にした値か確かめてください");
+    return null;
+  }
+
+  try {
+    // 期限（exp）のない JWT は、盗まれたときに失効しないので受け付けない
+    const { payload } = await jwtVerify(token, publicKey, { algorithms: ["RS256"], requiredClaims: ["exp"] });
     const eppn = typeof payload.eppn === "string" ? payload.eppn.trim() : "";
     if (!eppn) return null;
     const displayName = typeof payload.displayName === "string" ? payload.displayName : "";
