@@ -3,12 +3,14 @@ import { createRequest, createResponse } from "node-mocks-http";
 
 import prisma from "@/lib/prisma";
 import handler from "@/pages/api/v1/badgelist/index";
+import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
 type ApiRequest = NextApiRequest & ReturnType<typeof createRequest>;
 type ApiResponse = NextApiResponse & ReturnType<typeof createResponse>;
 
 jest.mock("@/lib/logger", () => ({
   loggerError: jest.fn(),
+  loggerWarn: jest.fn(),
   loggerInfo: jest.fn(),
   loggerDebug: jest.fn(),
 }));
@@ -22,16 +24,26 @@ const mockPrisma = prisma as unknown as { submittedBadges: { groupBy: jest.Mock;
 // Moodle 4.5 の criteria.id（提出 API がバッジクラス ID として保存する値）
 const BADGE_CLASS_ID = "https://lms45.example.org/badges/badgeclass.php?id=2";
 
+// この API は職員だけが呼べるので、職員としてログインした cookie を付けて呼ぶ
+const STAFF_EPPN = "staff1@example.org";
+const OLD_ENV = process.env;
+
 const callApi = async () => {
-  const req = createRequest<ApiRequest>({ method: "POST", body: {} });
+  const cookies = { session_cookie: await signLoginJwt({ eppn: STAFF_EPPN, displayName: "テスト 職員" }) };
+  const req = createRequest<ApiRequest>({ method: "POST", body: {}, cookies });
   const res = createResponse<ApiResponse>();
   await handler(req, res);
   return res;
 };
 
 describe("POST /api/v1/badgelist", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.resetAllMocks();
+    process.env = { ...OLD_ENV, orthros_login_key_base64: await loginPublicKeyBase64(), staff_eppns: STAFF_EPPN };
+  });
+
+  afterAll(() => {
+    process.env = OLD_ENV;
   });
 
   test("バッジクラス ID ごとの提出数と、学習者として登録された人数を返す", async () => {
