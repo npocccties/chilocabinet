@@ -1,0 +1,211 @@
+// テナントのデータを読み書きする関数。画面の API・提出の受け口からは、prisma を直接呼ばずに、ここだけを通す。
+// どの関数もテナント（tenantId）を必ず受け取り、そのテナントの行だけを読み書きする
+// （テナントどうしは独立したキャビネットとして扱い、互いのデータは見えない）。
+
+import { createHash } from "crypto";
+
+import { Prisma } from "@prisma/client";
+
+import prisma from "@/lib/prisma";
+
+export type TenantStatus = "active" | "inactive" | "deleted";
+
+export type Tenant = {
+  tenantId: number;
+  tenantKey: string;
+  tenantName: string;
+  userlistTitle: string;
+  status: TenantStatus;
+};
+
+const tenantSelect = {
+  tenantId: true,
+  tenantKey: true,
+  tenantName: true,
+  userlistTitle: true,
+  status: true,
+} as const;
+
+// 画面・API の URL に入れる、提出されたバッジの短い名前（badge_class_id は URL なので、そのままでは入れない）
+export const badgeKeyOf = (badgeClassId: string): string =>
+  createHash("sha256").update(badgeClassId).digest("hex").slice(0, 16);
+
+// 日本時間の今（今の表の日時は、日本時間の時刻をそのまま入れている）
+const JST_OFFSET = 9 * 60 * 60 * 1000;
+export const nowJst = (): Date => new Date(Date.now() + JST_OFFSET);
+
+//<---- テナント ---->
+
+/** キーでテナントを探す（状態は問わない）。なければ null */
+export const findTenantByKey = async (tenantKey: string): Promise<Tenant | null> => {
+  const tenant = await prisma.tenants.findUnique({ where: { tenantKey }, select: tenantSelect });
+  return tenant ? (tenant as Tenant) : null;
+};
+
+/** eppn が職員として登録された、使う（active）テナント */
+export const findActiveTenantsOfStaff = async (eppn: string): Promise<Tenant[]> => {
+  const rows = await prisma.staff.findMany({
+    where: { eppn, tenant: { status: "active" } },
+    select: { tenant: { select: tenantSelect } },
+    orderBy: { tenant: { tenantName: "asc" } },
+  });
+  return rows.map((row) => row.tenant as Tenant);
+};
+
+//<---- 学習者 ---->
+
+/** 学習者の一覧と、提出はあるが学習者として登録されていない ID の一覧 */
+export const listLearners = async (tenantId: number) => {
+  const [learners, unregistered] = await Promise.all([
+    prisma.users.findMany({
+      where: { tenantId },
+      select: { userID: true, userName: true },
+      orderBy: { userID: "asc" },
+    }),
+    prisma.submittedBadges.findMany({
+      where: { tenantId, userIDInfo: { is: null } },
+      select: { userID: true, userEMail: true, submittedAt: true },
+      orderBy: [{ userID: "asc" }, { submittedAt: "asc" }],
+      distinct: ["userID"],
+    }),
+  ]);
+  return { learners, unregistered };
+};
+
+/** 学習者を置き換える（そのテナントの学習者だけを消して、入れ直す） */
+export const replaceLearners = async (tenantId: number, rows: { userID: string; userName: string }[]) => {
+  const createdAt = nowJst();
+  await prisma.$transaction([
+    prisma.users.deleteMany({ where: { tenantId } }),
+    prisma.users.createMany({ data: rows.map((row) => ({ tenantId, ...row, createdAt })) }),
+  ]);
+};
+
+/** 学習者として登録されているか（提出を受け付けるかの判定） */
+export const isLearner = async (tenantId: number, userID: string): Promise<boolean> => {
+  const learner = await prisma.users.findUnique({
+    where: { tenantId_userID: { tenantId, userID } },
+    select: { userID: true },
+  });
+  return learner != null;
+};
+
+//<---- 提出されたバッジ ---->
+
+/** 提出されたバッジの集計（バッジごとの提出数と、学習者として登録された提出者の数） */
+export const summarizeBadges = async (tenantId: number) => {
+  const groups = await prisma.submittedBadges.groupBy({
+    by: ["badgeClassId", "badgeName", "badgeIssuerName"],
+    where: { tenantId },
+    _count: { _all: true, userID: true },
+    orderBy: [{ badgeIssuerName: "asc" }, { badgeName: "asc" }, { badgeClassId: "asc" }],
+  });
+  // 学習者として登録された提出者の数（同じ人の重なりは 1 人として数える）を、1 回の問い合わせでまとめて数える
+  const registered = await prisma.submittedBadges.findMany({
+    where: { tenantId, userIDInfo: { isNot: null } },
+    select: { badgeClassId: true, userID: true },
+    distinct: ["badgeClassId", "userID"],
+  });
+  const registeredCount = new Map<string, number>();
+  for (const row of registered) {
+    registeredCount.set(row.badgeClassId, (registeredCount.get(row.badgeClassId) ?? 0) + 1);
+  }
+  return groups.map((group) => ({
+    ...group,
+    badgeKey: badgeKeyOf(group.badgeClassId),
+    _count: { ...group._count, userID: registeredCount.get(group.badgeClassId) ?? 0 },
+  }));
+};
+
+/** 短い名前から、そのテナントの提出されたバッジの badge_class_id を探す。なければ null */
+export const findBadgeClassIdByKey = async (tenantId: number, badgeKey: string): Promise<string | null> => {
+  const classes = await prisma.submittedBadges.findMany({
+    where: { tenantId },
+    select: { badgeClassId: true },
+    distinct: ["badgeClassId"],
+  });
+  return classes.find((row) => badgeKeyOf(row.badgeClassId) === badgeKey)?.badgeClassId ?? null;
+};
+
+/** バッジごとの提出者（同じ人は最新の提出だけ）。学習者として登録されているかで分ける */
+export const listBadgeSubmitters = async (tenantId: number, badgeClassId: string) => {
+  const rows = await prisma.submittedBadges.findMany({
+    where: { tenantId, badgeClassId },
+    select: {
+      userID: true,
+      badgeName: true,
+      userEMail: true,
+      submittedAt: true,
+      downloadedAt: true,
+      userIDInfo: { select: { userName: true } },
+    },
+    orderBy: { submittedAt: "desc" },
+    distinct: ["userID"],
+  });
+  return rows;
+};
+
+/**
+ * CSV に書き出す提出者（学習者として登録された人だけ。同じ人は最新の提出だけ）。
+ * 書き出したバッジの提出には、書き出した日時（downloadedAt）を付ける（今のとおり、登録のない提出者の行にも付ける）。
+ */
+export const exportBadgeSubmitters = async (tenantId: number, badgeClassIds: string[]) => {
+  const downloadedAt = nowJst();
+  const output = [];
+  for (const badgeClassId of badgeClassIds) {
+    const [, rows] = await prisma.$transaction([
+      prisma.submittedBadges.updateMany({ where: { tenantId, badgeClassId }, data: { downloadedAt } }),
+      prisma.submittedBadges.findMany({
+        where: { tenantId, badgeClassId, userIDInfo: { isNot: null } },
+        select: {
+          userID: true,
+          userEMail: true,
+          badgeName: true,
+          badgeDescription: true,
+          badgeIssuerName: true,
+          badgeIssuedOn: true,
+          downloadedAt: true,
+        },
+        orderBy: { submittedAt: "desc" },
+        distinct: ["userID"],
+      }),
+    ]);
+    output.push(...rows);
+  }
+  return output;
+};
+
+/** 提出を保存する（同じ人の同じバッジの前の提出は消す。どちらもそのテナントの中だけ） */
+export const saveSubmission = async (
+  tenantId: number,
+  data: Omit<Prisma.SubmittedBadgesUncheckedCreateInput, "tenantId" | "downloadedAt">,
+) => {
+  const [, created] = await prisma.$transaction([
+    prisma.submittedBadges.deleteMany({ where: { tenantId, userID: data.userID, badgeClassId: data.badgeClassId } }),
+    prisma.submittedBadges.create({ data: { tenantId, ...data, downloadedAt: null } }),
+  ]);
+  return created;
+};
+
+/** そのテナントの学習者と提出されたバッジを、全部消す */
+export const clearTenantData = async (tenantId: number) => {
+  await prisma.$transaction([
+    prisma.users.deleteMany({ where: { tenantId } }),
+    prisma.submittedBadges.deleteMany({ where: { tenantId } }),
+  ]);
+};
+
+//<---- トップの追加項目 ---->
+
+/** トップの追加項目（見出しと、その中のリンク。どちらも並び順のとおり） */
+export const listTopLinks = async (tenantId: number) => {
+  const groups = await prisma.topLinkGroups.findMany({
+    where: { tenantId },
+    select: {
+      heading: true,
+      links: { select: { label: true, url: true }, orderBy: { sortOrder: "asc" } },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+  return groups;
+};
