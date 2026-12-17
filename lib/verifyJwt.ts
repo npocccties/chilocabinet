@@ -1,6 +1,6 @@
 import { importSPKI, jwtVerify } from "jose";
 
-import { loggerError } from "@/lib/logger";
+import { loggerError, loggerWarn } from "@/lib/logger";
 
 // ログインした人。学認・Orthros の SP が出す JWT（cookie の session_cookie）から取り出す
 export type LoginUser = {
@@ -59,10 +59,16 @@ export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUs
     // 期限（exp）のない JWT は、盗まれたときに失効しないので受け付けない
     const { payload } = await jwtVerify(token, publicKey, { algorithms: ["RS256"], requiredClaims: ["exp"] });
     const eppn = typeof payload.eppn === "string" ? payload.eppn.trim() : "";
-    if (!eppn) return null;
+    if (!eppn) {
+      loggerWarn("ログインの JWT に eppn がありません");
+      return null;
+    }
     const displayName = typeof payload.displayName === "string" ? payload.displayName : "";
     return { eppn, displayName };
-  } catch {
+  } catch (err) {
+    // 断った理由だけを残す（jose の誤りの種類と文。JWT の中身の値は含まれない）
+    const code = (err as { code?: string })?.code ?? "unknown";
+    loggerWarn(`ログインの JWT を受け付けませんでした: ${code} ${(err as Error)?.message ?? ""}`);
     return null;
   }
 };
