@@ -5,8 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint pages share components lib test",
-    "lint:fix": "eslint --fix pages share components lib test",
+    "lint": "eslint proxy.ts pages share components lib test",
+    "lint:fix": "eslint --fix proxy.ts pages share components lib test",
     "cmd:start:dev": "node server.js",
     "test": "jest",
     "test:ci": "jest --ci"
@@ -27,6 +27,7 @@
     "did-resolver": "^4.1.0",
     "encoding-japanese": "^2.2.0",
     "framer-motion": "^12.43.0",
+    "jose": "^6.3.1",
     "jotai": "^2.20.3",
     "material-react-table": "^3.2.1",
     "next": "^16.5.1",

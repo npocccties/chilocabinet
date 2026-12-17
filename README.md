@@ -111,9 +111,9 @@ npx prisma studio
    ```
 1. ルートディレクトリで、setup.sh を実行する
 
-1. BASIC認証ファイルの配置
-  適切なBASIC認証を記述したファイルを配置する。<BR>
-  参照「7. BASIC認証ファイルの配置・編集」
+1. ログインの設定
+  `.env.production` に、ログインの公開鍵・送り先・職員の eppn を設定する。<BR>
+  参照「5-2. Next.jsアプリケーション用」「7. ログインと使える人」
 
 1. デプロイ
    ```
@@ -244,6 +244,11 @@ https://nextjs.org/docs/pages/building-your-application/configuring/environment-
 |baseURL|アプリケーション起動時のURL|http://localhost:3000|必須|
 |NEXT_PUBLIC_USERLIST_TITLE|学習者一覧画面に表示されるタイトル文字列|-|必須|
 |NEXT_PUBLIC_HELP_LINK|ヘッダの「ヘルプ」をクリックした場合に開かれるURL|-|必須|
+|orthros_login_key_base64|ログインの JWT（cookie の `session_cookie`。学認・Orthros の SP が発行）の署名を確かめる公開鍵（PEM の SPKI）を base64 にしたもの。ポータル・ウォレットと同じ値|-|必須|
+|get_session_redirect_url|ログインしていないときの送り先（SP がログインさせ、`session_cookie` を付けて戻す）|/redirect|必須|
+|logout_redirect_url|ログアウトのあとの送り先|/|必須|
+|system_admin_eppns|システム管理者の eppn（カンマ区切り）。システム管理者は、学習者や提出されたバッジは見られない|-|任意|
+|staff_eppns|職員（学習者の設定・バッジ提出状況の確認ができる人）の eppn（カンマ区切り）。テナントの管理画面ができるまでの間の設定|-|必須|
 |badge_data_request_retry_count|バッジデータ取得時のリトライ回数設定|-|必須|
 |badge_data_request_retry_time|バッジデータ取得時のリトライ間隔（ms）設定|-|必須|
 |openbadge_verifier_url|Open Badge検証サービス（openbadges-validator-core）の `/results` エンドポイントのURL<br>docker-compose.production.yml の検証サービスを使う場合は `http://obv-validator:8000/results`|-|必須|
@@ -277,31 +282,17 @@ export const EXPORT_CSV_VER="20231115";
 | :----------------------------------- | :------------------------------------------ | 
 |EXPORT_CSV_VER|バッジ提出者リストCSVを出力する際にCSVバージョンカラムに設定される文字列です|
 
-# 7. BASIC認証ファイルの配置・編集
-BASIC認証ファイルを配置する事により認証設定を行います。サーバー稼働中でもファイル更新すれば認証設定更新されます。
-* BASIC認証ファイルの配置<br>
-  `chilocabinet/authfile/` フォルダにBASIC認証情報を記述した`.htpasswd`ファイルを配置します
-* BASIC認証ファイルの作成方法<br>
-   `.htpasswd`ファイルは`htpasswd`コマンド等で作成できます。htpasswdを使用する場合以下のコマンド入力を行います。
-    ```   
-      htpasswd <パスワードファイル名> <アカウント名>
-      （パスワードを追加入力）
-    ```
-* 複数の認証アカウントを設定する場合<br>
-  `htpasswd`コマンドを複数回実行する事により同ファイルに複数認証アカウントが追記されます。
+# 7. ログインと使える人
+画面と API は、学認・Orthros でログインした人だけが使えます（ポータル・ウォレットと同じ仕組み）。ベーシック認証は使いません。
+* ログインしていないときは、`get_session_redirect_url` へ送ります。SP でログインすると、`session_cookie`（JWT）が付いて戻ります。
+* 学習者の設定・バッジ提出状況の確認ができるのは、`staff_eppns` に eppn を書いた職員だけです。ログインしていても職員でなければ、「使う権限がありません」の画面を出します。
+* 職員を足す・外すときは、`.env.production` の `staff_eppns` を書き換えて、アプリを起動し直します（`./app_restart.sh`）。
+* 提出の受け口（`/api/v1/submission_badge`）はウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。
+* 画面の右上の「ログアウト」で、キャビネットの cookie を消して `logout_redirect_url` へ移ります。
+* 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
-* 認証ユーザーを削除する場合<br>
-  `.htpasswd`ファイルを削除すれば認証情報は削除されます。
-
-* 認証ユーザーを削除する場合（一部アカウントのみ）<br>
-
-  一部アカウントのみを削除したい場合`.htpasswd`ファイル編集し削除したいアカウントに対応する行を削除して下さい。
-  
-  `.htpasswd`ファイルの各行は以下の形式となっているためアカウント名部分から対象行を特定する事ができます。
-  
-    ```   
-      <アカウント名>:<アカウントパスワードハッシュ>
-    ```
+## 前の版（ベーシック認証）から切り替えるとき
+`nginx.conf` から `auth_basic` を外し、`docker-compose.production.yml` から `.htpasswd` のマウントを外しました。サーバーに残っている `authfile/.htpasswd` は使わないので、切り替えたあとに消してください（`authfile/` は Git の管理から外したままです）。
 
 # 8. 学習者の登録
 

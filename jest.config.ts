@@ -15,4 +15,13 @@ const customJestConfig = {
   modulePathIgnorePatterns: ["<rootDir>/.next/"],
 };
 
-export default createJestConfig(customJestConfig);
+// jose は ESM だけで配られているので、変換の対象にする（next/jest の既定は node_modules を変換しない）
+const jestConfig = async () => {
+  const config = await createJestConfig(customJestConfig)();
+  return {
+    ...config,
+    transformIgnorePatterns: ["/node_modules/(?!jose/)", "^.+\\.module\\.(css|sass|scss)$"],
+  };
+};
+
+export default jestConfig;
