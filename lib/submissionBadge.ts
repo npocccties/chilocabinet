@@ -9,8 +9,8 @@ import { getResolver } from "web-did-resolver"
 import { badgeDataRetryConfig, openbadgeVerifyRetryConfig, resolveDIDRetryConfig } from "@/configs/retry";
 import {loggerError, loggerWarn, loggerInfo, loggerDebug } from "@/lib/logger";
 import { requestVerifier } from "@/lib/openBadgeVerifier";
-import prisma from "@/lib/prisma";
 import { retryRequest, retryRequestForBadgeVerify } from "@/lib/retryRequest";
+import { isLearner, saveSubmission, Tenant } from "@/lib/tenantDb";
 
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -38,9 +38,9 @@ const retStatusInit = {
 //  skipCheckBadgeMetaData: false,
 //} as const;
 
-//<---- API ウォレットからのバッジ提出 ---->
+//<---- API ウォレットからのバッジ提出（テナントの受け口 /t/[key]/api/v1/submission_badge から呼ぶ） ---->
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+export async function handleSubmissionBadge(req: NextApiRequest, res: NextApiResponse, tenant: Tenant) {
 
   const { user_id, user_email, badge_vc } = req.body;
   const userID: string = user_id;
@@ -58,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   //}
 
   try {
-    retStatus = await submissionBadgeProc(userID, userEMail, vcJwt, resBadge);
+    retStatus = await submissionBadgeProc(tenant.tenantId, userID, userEMail, vcJwt, resBadge);
   }
   catch(exp) {
     loggerError(`ERROR: API submission_badge: Unknown exception.`);
@@ -99,11 +99,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if(retStatus.reason_code == 0) {
-    loggerInfo(`API submission_badge: Success. ID=${userID}, Email=${userEMail} ` +
+    loggerInfo(`API submission_badge: Success. tenant=${tenant.tenantKey} ID=${userID}, Email=${userEMail} ` +
         `badgeName=${resBadge.badge != null && resBadge.badge.name != null ? resBadge.badge.name : ""}`);
   }
   else {
-    loggerError(`Error: API submission_badge: result Error. status=${retStatus.status_code}, reason=${retStatus.reason_code}, msg=${retStatus.reason_msg}`);
+    loggerError(`Error: API submission_badge: result Error. tenant=${tenant.tenantKey} status=${retStatus.status_code}, reason=${retStatus.reason_code}, msg=${retStatus.reason_msg}`);
   }
 
   res.status(retStatus.status_code).json({reason_code: retStatus.reason_code, reason_msg: retStatus.reason_msg});
@@ -112,10 +112,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 //<---- バッジ提出受け入れ処理 ---->
 
-async function submissionBadgeProc(userID, userEMail: string, vcJwt: string, resBadge)
+async function submissionBadgeProc(tenantId: number, userID, userEMail: string, vcJwt: string, resBadge)
 {
   //入力パラメータチェック
-  let { retStatus, vcHeader, vcPayload } = await checkInputParam(userID, userEMail, vcJwt);
+  let { retStatus, vcHeader, vcPayload } = await checkInputParam(tenantId, userID, userEMail, vcJwt);
 
   if(retStatus.fail == true) {
     return retStatus;
@@ -268,31 +268,19 @@ async function submissionBadgeProc(userID, userEMail: string, vcJwt: string, res
   //DB登録
   let newDbData;
   try {
-    const [/*dbResult1*/, dbResult2] = await prisma.$transaction([
-      prisma.submittedBadges.deleteMany({
-        where: {
-          userID: userID,
-          badgeClassId: badgeClass,
-        }
-      }),
-      prisma.submittedBadges.create({
-        data: {
-          userID: userID,
-          userEMail: userEMail,
-          submittedAt: nowTimeJst,
-          badgeName: badgeName,
-          badgeClassId: badgeClass,
-          badgeEMail: vcSubEMail,
-          badgeIssuerName: badgeIssName,
-          badgeDescription: badgeDescription,
-          badgeIssuedOn: issuedOnTime,
-          badgeData: Buffer.from(vcPhoto, "base64"),
-          downloadedAt: null,
-        },
-      }),
-    ]);
-
-    newDbData = dbResult2;
+    // 同じ人の同じバッジの前の提出を消して保存する（どちらも提出先のテナントの中だけ）
+    newDbData = await saveSubmission(tenantId, {
+      userID: userID,
+      userEMail: userEMail,
+      submittedAt: nowTimeJst,
+      badgeName: badgeName,
+      badgeClassId: badgeClass,
+      badgeEMail: vcSubEMail,
+      badgeIssuerName: badgeIssName,
+      badgeDescription: badgeDescription,
+      badgeIssuedOn: issuedOnTime,
+      badgeData: Buffer.from(vcPhoto, "base64"),
+    });
   }
   catch(exp) {
     loggerError(`ERROR: API submission_badge: DB insert exception, to SubmittedBadges table`);
@@ -318,7 +306,7 @@ async function submissionBadgeProc(userID, userEMail: string, vcJwt: string, res
 
 //<---- 入力パラメータチェック・BASE64デコード ---->
 
-async function checkInputParam(userID: string, userEMail: string, vcJwt: string)
+async function checkInputParam(tenantId: number, userID: string, userEMail: string, vcJwt: string)
 {
   let retStatus = {... retStatusInit};
   let retParam = {
@@ -354,12 +342,8 @@ async function checkInputParam(userID: string, userEMail: string, vcJwt: string)
     return retParam;
   }
 
-  //提出ID存在チェック
-  const findID = await prisma.users.findFirst ({
-    where: {
-      userID: userID,
-    },
-  });
+  //提出ID存在チェック（提出先のテナントの学習者一覧で判定する）
+  const findID = await isLearner(tenantId, userID);
 
   if(!findID){
     retStatus.fail = true;

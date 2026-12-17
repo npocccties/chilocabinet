@@ -1,0 +1,23 @@
+import { loggerWarn } from "@/lib/logger";
+import { handleSubmissionBadge } from "@/lib/submissionBadge";
+import { findTenantByKey } from "@/lib/tenantDb";
+
+import type { NextApiRequest, NextApiResponse } from "next";
+
+// 提出の受け口（ウォレットのサーバーから呼ばれる。ログインは要らず、VC の署名とバッジの検証で守る）。
+// ウォレットの提出先の URL を https://キャビネット/t/テナントのキー にすると、ここに届く。
+// 使わない・削除したテナントや、存在しないキーへの提出は、どれも同じ応答（400・理由コード 100）で断る。
+// ウォレットは理由コード 100 を「その他のエラー」として扱う。応答の文からは、テナントがあるかどうかは分からない
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).json({ reason_code: 100, reason_msg: "Error, method not allowed." });
+  }
+  const tenantKey = typeof req.query.key === "string" ? req.query.key : "";
+  const tenant = tenantKey ? await findTenantByKey(tenantKey) : null;
+  if (!tenant || tenant.status !== "active") {
+    loggerWarn(`API submission_badge: rejected, tenant not accepting. key=${tenantKey}`);
+    return res.status(400).json({ reason_code: 100, reason_msg: "Error, submission is not accepted." });
+  }
+  return handleSubmissionBadge(req, res, tenant);
+}
