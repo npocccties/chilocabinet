@@ -81,6 +81,8 @@ npx prisma db pull
 npx prisma db seed
 ```
 
+seed は、テスト用のテナント（キー `test-tenant`、画面は `/t/test-tenant`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
+
 3. [Prisma Studio](https://www.prisma.io/docs/concepts/components/prisma-studio)を起動します。（localhost:5555が起動する）
 ```
 npx prisma studio
@@ -248,7 +250,6 @@ https://nextjs.org/docs/pages/building-your-application/configuring/environment-
 |get_session_redirect_url|ログインしていないときの送り先（SP がログインさせ、`session_cookie` を付けて戻す）|/redirect|必須|
 |logout_redirect_url|ログアウトのあとの送り先|/|必須|
 |system_admin_eppns|システム管理者の eppn（カンマ区切り）。システム管理者は、学習者や提出されたバッジは見られない|-|任意|
-|staff_eppns|職員（学習者の設定・バッジ提出状況の確認ができる人）の eppn（カンマ区切り）。テナントの管理画面ができるまでの間の設定|-|必須|
 |badge_data_request_retry_count|バッジデータ取得時のリトライ回数設定|-|必須|
 |badge_data_request_retry_time|バッジデータ取得時のリトライ間隔（ms）設定|-|必須|
 |openbadge_verifier_url|Open Badge検証サービス（openbadges-validator-core）の `/results` エンドポイントのURL<br>docker-compose.production.yml の検証サービスを使う場合は `http://obv-validator:8000/results`|-|必須|
@@ -285,9 +286,10 @@ export const EXPORT_CSV_VER="20231115";
 # 7. ログインと使える人
 画面と API は、学認・Orthros でログインした人だけが使えます（ポータル・ウォレットと同じ仕組み）。ベーシック認証は使いません。
 * ログインしていないときは、`get_session_redirect_url` へ送ります。SP でログインすると、`session_cookie`（JWT）が付いて戻ります。
-* 学習者の設定・バッジ提出状況の確認ができるのは、`staff_eppns` に eppn を書いた職員だけです。ログインしていても職員でなければ、「使う権限がありません」の画面を出します。
-* 職員を足す・外すときは、`.env.production` の `staff_eppns` を書き換えて、アプリを起動し直します（`./app_restart.sh`）。
-* 提出の受け口（`/api/v1/submission_badge`）はウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。
+* キャビネットには、複数の組織（テナント）が同居します。テナントどうしは独立したキャビネットとして扱い、互いのデータは見えません。
+* 学習者の設定・バッジ提出状況の確認ができるのは、そのテナントの職員（DB の `staff` 表に eppn を登録した人）だけです。ログインしていても、どのテナントの職員でもなければ、「使う権限がありません」の画面を出します。
+* システム管理者（`system_admin_eppns`）は、テナント・職員・トップの追加項目を管理します。学習者や提出されたバッジは見られません。
+* 提出の受け口は、テナントごとに `/t/テナントのキー/api/v1/submission_badge` です。ウォレットの提出先の URL（`badge_consumers.cabinet_url`）を `https://キャビネットのホスト/t/テナントのキー` にします。ウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。使わない・削除したテナントや、存在しないキーへの提出は、400・理由コード 100 で断ります。
 * 画面の右上の「ログアウト」で、キャビネットの cookie を消して `logout_redirect_url` へ移ります。
 * 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
