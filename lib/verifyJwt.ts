@@ -35,7 +35,7 @@ const publicKeyOf = (keyBase64: string): Promise<CryptoKey> => {
 
 /**
  * ログインの JWT を確かめ、ログインした人を返す。
- * 署名（RS256 だけ。公開鍵は環境変数 orthros_login_key_base64 の base64 の SPKI）・期限（exp は必須）・
+ * 署名（RS256 だけ。公開鍵は環境変数 orthros_login_key_base64 の base64 の SPKI）・期限（入っていれば）・
  * eppn のどれかが正しくなければ null を返す。JWT の中身（氏名など）はログに出さない。
  */
 export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUser | null> => {
@@ -56,8 +56,10 @@ export const verifyLoginJwt = async (token: string | undefined): Promise<LoginUs
   }
 
   try {
-    // 期限（exp）のない JWT は、盗まれたときに失効しないので受け付けない
-    const { payload } = await jwtVerify(token, publicKey, { algorithms: ["RS256"], requiredClaims: ["exp"] });
+    // 期限（exp）は、入っていれば確かめる（切れていれば断る）。
+    // 学認・Orthros の SP が今出す JWT には期限がないので、ポータル・ウォレットと同じく、期限のない JWT も受け付ける。
+    // SP が期限を入れるようになったら、requiredClaims: ["exp"] を足して必須に戻す（3 つのアプリをそろえて）
+    const { payload } = await jwtVerify(token, publicKey, { algorithms: ["RS256"] });
     const eppn = typeof payload.eppn === "string" ? payload.eppn.trim() : "";
     if (!eppn) {
       loggerWarn("ログインの JWT に eppn がありません");

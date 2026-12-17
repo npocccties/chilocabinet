@@ -47,8 +47,11 @@ describe("verifyLoginJwt", () => {
     await expect(verifyLoginJwt(await signLoginJwt({ eppn: 123 }))).resolves.toBeNull();
   });
 
-  test("期限（exp）のない JWT は受け付けない", async () => {
-    await expect(verifyLoginJwt(await signLoginJwtWithoutExp({ eppn: "staff1@example.org" }))).resolves.toBeNull();
+  test("期限（exp）のない JWT も受け付ける（学認・Orthros の SP が今出す JWT には期限がないため。ポータル・ウォレットと同じ）", async () => {
+    await expect(verifyLoginJwt(await signLoginJwtWithoutExp({ eppn: "staff1@example.org" }))).resolves.toEqual({
+      eppn: "staff1@example.org",
+      displayName: "",
+    });
   });
 
   test("RS256 以外（署名なしの alg: none、公開鍵を共通鍵にした HS256）は受け付けない", async () => {
