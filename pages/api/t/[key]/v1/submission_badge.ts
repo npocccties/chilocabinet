@@ -16,7 +16,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const tenantKey = typeof req.query.key === "string" ? req.query.key : "";
   const tenant = tenantKey ? await findTenantByKey(tenantKey) : null;
   if (!tenant || tenant.status !== "active") {
-    loggerWarn(`API submission_badge: rejected, tenant not accepting. key=${tenantKey}`);
+    // 送られてきたキーは、ログを偽装されたり膨らまされたりしないよう、キーに使える文字だけを 32 文字まで出す
+    const safeKey = tenantKey.replace(/[^a-z0-9-]/g, "?").slice(0, 32);
+    loggerWarn(`API submission_badge: rejected, tenant not accepting. key=${safeKey}`);
     return res.status(400).json({ reason_code: 100, reason_msg: "Error, submission is not accepted." });
   }
   return handleSubmissionBadge(req, res, tenant);

@@ -17,6 +17,8 @@ create table tenants (
     updated_at timestamp not null default now(),    -- 更新日時
     primary key(tenant_id),
     unique(tenant_key),
+    -- キーは英小文字・数字・ハイフンの 3〜32 文字で、先頭は英小文字（nginx の提出の受け口の location と同じ形）
+    check (tenant_key ~ '^[a-z][a-z0-9-]{2,31}$'),
     check (status in ('active', 'inactive', 'deleted'))
 );
 
