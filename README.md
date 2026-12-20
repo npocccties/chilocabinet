@@ -81,7 +81,7 @@ npx prisma db pull
 npx prisma db seed
 ```
 
-seed は、テスト用のテナント（キー `test-tenant`、画面は `/t/test-tenant`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
+seed は、テスト用のテナント（キー `test-tenant`。API は `/t/test-tenant/api/v1/…`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
 
 3. [Prisma Studio](https://www.prisma.io/docs/concepts/components/prisma-studio)を起動します。（localhost:5555が起動する）
 ```
