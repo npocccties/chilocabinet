@@ -46,7 +46,7 @@ describe("proxy（ログインしているかの確認）", () => {
   });
 
   test("テナントの提出の受け口とログアウトは、ログインしていなくても通す", async () => {
-    for (const path of ["/t/univ-a/api/v1/submission_badge", "/api/t/univ-a/v1/submission_badge", "/logout"]) {
+    for (const path of ["/t/univ-a/api/v1/submission_badge", "/logout"]) {
       const res = await proxy(request(path));
       expect(res.headers.get("x-middleware-next")).toBe("1");
     }
@@ -58,8 +58,13 @@ describe("proxy（ログインしているかの確認）", () => {
     }
   });
 
-  test("テナントのない前の提出の受け口や、似た URL は通さない", async () => {
-    for (const path of ["/api/v1/submission_badge", "/t/univ-a/api/v1/submission_badge/extra", "/t/univ-a/submission_badge"]) {
+  test("テナントのない前の提出の受け口、振り分け先を直接呼ぶ形、似た URL は通さない", async () => {
+    for (const path of [
+      "/api/v1/submission_badge",
+      "/api/t/univ-a/v1/submission_badge",
+      "/t/univ-a/api/v1/submission_badge/extra",
+      "/t/univ-a/submission_badge",
+    ]) {
       const res = await proxy(request(path));
       expect(res.headers.get("x-middleware-next")).toBeNull();
     }
