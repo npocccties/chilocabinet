@@ -3,8 +3,10 @@ import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
 import Encoding from 'encoding-japanese';
 import { MaterialReactTable } from 'material-react-table';
+import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
   AppEvent,
@@ -23,6 +25,8 @@ export const BadgeUserList = () => {
   const [badgeUserListOrg, setBadgeUserList] = useAppState_BadgeUserList();
   const [stateDialogOrg, setStateDialog] = useAppState_Dialog();
   const [resultDialog, setResultDialog] = useState(null);
+  const router = useRouter();
+  const tenant = useTenant();
 
   let statePage = statePageOrg;
   let badgeUserList = badgeUserListOrg;
@@ -81,17 +85,14 @@ export const BadgeUserList = () => {
     //<-- バッジ別提出ユーザー取得 -->
 
     if(startComm == true) {
-      const formdata = {
-        badge_class_id: statePage.param,
-      };
-
       const headerdata = {
         headers: {
           Accept: "application/json",
         },
       }
 
-      axios.post<any>('/api/v1/badge_userlist', formdata, headerdata)
+      // statePage.param は、URL のバッジの短い名前
+      axios.get<any>(tenantApiUrl(tenant, `badges/${encodeURIComponent(statePage.param)}`), headerdata)
       .then((resp) => { 
         let update = {
           list: null,
@@ -138,8 +139,7 @@ export const BadgeUserList = () => {
 
     if(startCommCsv == true) {
       const formdata = {
-        badge_class_id: [ statePage.param ],
-        export: true,
+        badge_keys: [ statePage.param ],
       };
 
       const headerdata = {
@@ -149,7 +149,7 @@ export const BadgeUserList = () => {
       }
 
       //CSV出力データ取得
-      axios.post<any>('/api/v1/badge_userlist', formdata, headerdata)
+      axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
 
         //CSV形式に変換
@@ -402,7 +402,7 @@ export const BadgeUserList = () => {
           (showBackButton == false) ? (<></>) : (
           <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
             <Button colorScheme={"gray"} fontSize={"12px"}
-              onClick={() => setStatePage({...statePage, page: AppPage.BadgeList})}
+              onClick={() => router.push(tenantPageUrl(tenant, "badges"))}
             >
              戻る
             </Button>

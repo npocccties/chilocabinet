@@ -20,7 +20,7 @@ const API_PATH = /^\/(api\/|t\/[^/]+\/api\/)/;
  * 誰が何を使えるか（職員か、など）は、各画面の getServerSideProps と API の入口（lib/auth.ts）で判定する。
  *
  * proxy は守りの 1 つ目にすぎない。matcher で除くパス（/_next/ や、ドットを含むパス）は proxy を通らないので、
- * 画面と API を足すときは、必ず requireStaffPage・withTenantApi（またはそれに当たる確認）を通すこと。
+ * 画面と API を足すときは、必ず requireTenantPage・selectTenantPage・withTenantApi（またはそれに当たる確認）を通すこと。
  */
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

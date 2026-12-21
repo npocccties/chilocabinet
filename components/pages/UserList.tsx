@@ -2,8 +2,10 @@ import { Link, Flex, Box, Button, Spinner } from "@chakra-ui/react";
 import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
 import { MaterialReactTable } from 'material-react-table';
+import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
   AppEvent,
@@ -25,6 +27,8 @@ export const UserList = () => {
   const [stateDialogOrg, setStateDialog] = useAppState_Dialog();
   const [resultDialog, setResultDialog] = useState(null);
   const [uploadFile, setUploadFile] = useState(null);
+  const router = useRouter();
+  const tenant = useTenant();
 
   let statePage = statePageOrg;
   let userList = userListOrg;
@@ -87,17 +91,13 @@ export const UserList = () => {
     //<---- 学習者リスト取得 ---->
 
     if(startComm == true) {
-      const formdata = {
-        type: "download",
-      };
-
       const headerdata = { 
         headers: {
           Accept: "application/json",
         },
       }
 
-      axios.post<any>('/api/v1/userlist', formdata, headerdata)
+      axios.get<any>(tenantApiUrl(tenant, "learners"), headerdata)
       .then((resp) => {
 
         const userID = (resp.data == null ? null : resp.data.userID);
@@ -154,7 +154,7 @@ export const UserList = () => {
 
     if(startOpenFile == true) {
       setUploadFile(null);
-      uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file);
+      uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, tenantApiUrl(tenant, "learners"));
     }
   });
 
@@ -259,7 +259,8 @@ export const UserList = () => {
         textAlign={"center"}
       >
         <Box fontWeight={"bold"} fontSize={"22px"}>
-          {process.env.NEXT_PUBLIC_USERLIST_TITLE + "　学習者一覧"}
+          {/* タイトルはテナントの設定から出す（空なら付けない） */}
+          {tenant.userlistTitle ? `${tenant.userlistTitle}\u3000学習者一覧` : "学習者一覧"}
         </Box>
 
         { showUploadCsv == false ? (<></>) : (
@@ -302,12 +303,12 @@ export const UserList = () => {
             useSpinner == false) == false) ? (<></>) : (
           <Flex direction={"row"} alignItems={"center"} gap={"16pt"}>
             <Box color={"primary.700"} textDecoration={"underline"}>
-              <Link _hover={{fontWeight: "bold"}} onClick={() => setStatePage({...statePage, page: "UserListNotApp"})}>
+              <Link _hover={{fontWeight: "bold"}} onClick={() => router.push(tenantPageUrl(tenant, "learners/unregistered"))}>
                 ※提出済みバッジ内に学習者一覧に登録のないIDがあります
               </Link>
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"} h={"22px"} m={"8px"} 
-              onClick={() => setStatePage({...statePage, page: "UserListNotApp"})} 
+              onClick={() => router.push(tenantPageUrl(tenant, "learners/unregistered"))} 
             >
               確認する 
             </Button>
@@ -319,7 +320,7 @@ export const UserList = () => {
               バッジが提出済みですが、学習者登録がなされていないIDです
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"}
-              onClick={() => setStatePage({...statePage, page: "UserList"})}
+              onClick={() => router.push(tenantPageUrl(tenant, "learners"))}
             >
               学習者一覧に戻る
             </Button>
@@ -425,14 +426,14 @@ export const UserList = () => {
 
 //<---- CSVファイルアップロード処理 ---->
 
-async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file)
+async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl)
 {
   try {
     //let input = document.getElementById("uploadfile_input_form");
     //if(input != null && input.files != null && input.files.length >= 1) {
     if(file != null) {
       setStatePage({...statePage, event: AppEvent.OpenUploadCSV, lock: true});
-      uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file);
+      uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl);
     }
     else {
       setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "アップロードするファイルが選択されていません。"});
@@ -444,7 +445,7 @@ async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpl
   }
 }
 
-async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file)
+async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl)
 {
   let text = null;
   let lines = null;
@@ -535,7 +536,6 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
   setStatePage(statePage);
  
   const formdata = {
-    type: "upload",
     upload: listArray,
   };
 
@@ -545,7 +545,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     },
   }
 
-  axios.post<any>('/api/v1/userlist', formdata, headerdata)
+  axios.put<any>(uploadUrl, formdata, headerdata)
   .then((resp) => {
     let success = (resp.data != null && resp.data.success != null && resp.data.success == true);
     let msg = (resp.data != null && resp.data.msg != null) ? resp.data.msg : null;

@@ -33,6 +33,8 @@ export const AppEvent = {
 
 
 export type AppStateType_Page = {
+  // 画面の状態をそろえた URL（テナントのキー・画面・値）。テナントの画面の枠（TenantPage）が使う
+  route?: string | null,
   header: string | null,
   page: string | null,
   param: string | null,
@@ -71,6 +73,8 @@ export type AppStateType_BadgeList = {
   success: boolean,
   list: {
     badgeClassId: string,
+    // URL と API で、提出されたバッジを指す短い名前
+    badgeKey: string,
     badgeName: string,
     badgeIssuerName: string,
     _count: {
