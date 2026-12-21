@@ -51,7 +51,7 @@ export type TenantApiHandler = (req: NextApiRequest, res: NextApiResponse, tenan
 /**
  * テナントの API（/api/t/[key]/v1/…）の入口。URL のキーのテナントの職員だけが呼べる。
  * - 未ログインは 401
- * - そのテナントの職員でない・テナントが使わない／削除・存在しないキーは、どれも 404（ほかのテナントがあることを見せない）
+ * - そのテナントの職員でない・テナントが使わない／削除・存在しないキーは、どれも同じ 403（応答を分けると、ほかのテナントがあるかどうかが分かるため）
  * - 想定外のメソッドは 405
  * 誰が（eppn）どのテナントのどの API を呼んだかをログに残す。
  */
@@ -66,7 +66,7 @@ export const withTenantApi =
     const tenant = tenantOf(await getAccess(user.eppn), tenantKey);
     if (!tenant) {
       loggerWarn(`access denied: api ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`);
-      return res.status(404).json({ error: { errorMessage: "見つかりません" } });
+      return res.status(403).json({ error: { errorMessage: "使う権限がありません" } });
     }
     if (!methods.includes(req.method ?? "")) {
       res.setHeader("Allow", methods.join(", "));

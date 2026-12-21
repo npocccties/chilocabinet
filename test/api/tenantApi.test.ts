@@ -76,7 +76,7 @@ describe("withTenantApi（テナントの API の入口）", () => {
     expect(inner).not.toHaveBeenCalled();
   });
 
-  test("ほかのテナント・存在しないキー・職員でない人・システム管理者だけの人は、どれも 404 で、ハンドラーを呼ばない", async () => {
+  test("ほかのテナント・存在しないキー・職員でない人・システム管理者だけの人は、どれも同じ 403 で（テナントがあるかどうかが分からない）、ハンドラーを呼ばない", async () => {
     for (const [key, eppn] of [
       ["univ-b", "staff1@example.org"],
       ["no-such", "staff1@example.org"],
@@ -84,8 +84,8 @@ describe("withTenantApi（テナントの API の入口）", () => {
       ["univ-a", "admin1@example.org"],
     ]) {
       const res = await call(guarded, { key, eppn });
-      expect(res.statusCode).toBe(404);
-      expect(res._getJSONData()).toEqual({ error: { errorMessage: "見つかりません" } });
+      expect(res.statusCode).toBe(403);
+      expect(res._getJSONData()).toEqual({ error: { errorMessage: "使う権限がありません" } });
     }
     expect(inner).not.toHaveBeenCalled();
   });
