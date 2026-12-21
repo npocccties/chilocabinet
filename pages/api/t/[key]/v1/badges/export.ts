@@ -4,7 +4,8 @@ import { exportBadgeSubmitters, findBadgeClassIdsByKeys } from "@/lib/tenantDb";
 // CSV に書き出す提出者。本文 { badge_keys: [バッジの短い名前, …] }。書き出したバッジの提出に、書き出した日時を付ける
 export default withTenantApi(["POST"], async (req, res, tenant) => {
   // 書き出すと日時が付くので、ほかのサイトのフォームから送られないよう、JSON の送信だけを受ける
-  if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+  const contentType = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
     return res.status(415).json({ exportData: null, msg: "ERROR: Content-Type must be application/json." });
   }
   const badgeKeys: unknown = req.body?.badge_keys;

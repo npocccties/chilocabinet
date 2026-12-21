@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 
 import { Layout } from "@/components/Layout";
 import { Dialog } from "@/components/pages/Dialog";
@@ -17,6 +17,9 @@ type Props = TenantPageProps & {
   children: React.ReactNode;
 };
 
+// 画面の枠を作るたびに増やす番号（同じ URL にあとで戻ってきたときも、前に頼んだ通信の応答と区別するため）
+let mountSeq = 0;
+
 /**
  * テナントの画面の共通の枠。URL を移ったときに、画面の状態を、その URL の画面にそろえる。
  * 画面の切り替えは URL の移動で行い、画面の状態は、通信中の操作の止め（lock）とダイアログのために使う。
@@ -24,20 +27,23 @@ type Props = TenantPageProps & {
 export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, page, header, param = null, children }) => {
   const [statePage, setStatePage] = useAppState_Page();
   const routeId = `${tenant.key}|${page}|${param ?? ""}`;
+  const [mountId] = useState(() => ++mountSeq);
+  // 通信の応答を書くかを確かめるときの印（URL と、この枠を作った回）
+  const routeToken = `${routeId}#${mountId}`;
 
   useEffect(() => {
     // トップは通信しない。それ以外は、開いたときに一覧を読む
     const opensWithFetch = page !== "TopPage";
-    setCurrentRoute(routeId);
+    setCurrentRoute(routeToken);
     setStatePage({
-      route: routeId,
+      route: routeToken,
       header,
       page,
       param,
       event: opensWithFetch ? AppEvent.OpenPage : null,
       lock: opensWithFetch,
     });
-  }, [routeId, header, page, param, setStatePage]);
+  }, [routeToken, header, page, param, setStatePage]);
 
   // テナントの画面を離れたら（テナントを選ぶ画面などへ移ったら）、URL の記録を消す。
   // 戻ってきたときに、前に読んだ一覧を、読み直す前に出さないため
@@ -53,9 +59,10 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, pa
     <TenantContext.Provider value={tenant}>
       <Layout maxW="container.xl" loginUser={loginUser} tenant={tenant} tenantCount={tenantCount}>
         {/* 画面の状態をこの URL にそろえるまでは、前の画面（前のテナント）のデータを出さない */}
-        {statePage.route === routeId && children}
+        {/* URL ごとに部品を作り直し、部品の中の状態（選んだ行など）を持ち越さない */}
+        {statePage.route === routeToken && <React.Fragment key={`content:${routeId}`}>{children}</React.Fragment>}
         {/* URL を移ったら、ダイアログを作り直す（ブラウザの戻る・進むで、前の画面のダイアログを残さない） */}
-        <Dialog key={routeId} />
+        <Dialog key={`dialog:${routeId}`} />
       </Layout>
     </TenantContext.Provider>
   );
