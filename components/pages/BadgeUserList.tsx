@@ -14,6 +14,7 @@ import {
   useAppState_BadgeUserList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 import { CsvExportFormData } from "../Data";
 
@@ -69,6 +70,9 @@ export const BadgeUserList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -94,6 +98,7 @@ export const BadgeUserList = () => {
       // statePage.param は、URL のバッジの短い名前
       axios.get<any>(tenantApiUrl(tenant, `badges/${encodeURIComponent(statePage.param)}`), headerdata)
       .then((resp) => { 
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         let update = {
           list: null,
           listNotApp: null,
@@ -119,6 +124,7 @@ export const BadgeUserList = () => {
         setBadgeUserList(update);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧情報)");
         console.log(err.response == null ? err : err.response.data); 
 
@@ -151,6 +157,7 @@ export const BadgeUserList = () => {
       //CSV出力データ取得
       axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         //CSV形式に変換
         const convert = (s) => {
@@ -224,6 +231,7 @@ export const BadgeUserList = () => {
         }
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data); 
         setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "サーバーからの情報取得に失敗しました。"});

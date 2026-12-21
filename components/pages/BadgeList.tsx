@@ -17,6 +17,7 @@ import {
   useAppState_BadgeList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 import { CsvExportFormData } from "../Data";
 
@@ -78,6 +79,9 @@ export const BadgeList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -96,6 +100,7 @@ export const BadgeList = () => {
     if(startComm == true) {
       axios.get<any>(tenantApiUrl(tenant, "badges"))
       .then((resp) => { 
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         let update = {
           list: null,
           connecting: false,
@@ -116,6 +121,7 @@ export const BadgeList = () => {
         setBadgeList(update);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeList) サーバデータ取得エラー(能力バッジ一覧情報)");
         console.log(err.response == null ? err : err.response.data);
 
@@ -142,12 +148,14 @@ export const BadgeList = () => {
 
       axios.delete<any>(tenantApiUrl(tenant, "badges"), headerdata)
       .then(() => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("DBクリア成功");
 
         statePage = {...statePage, event: AppEvent.OpenPage, lock: true};
         setStatePage(statePage);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log(err.response == null ? err : err.response.data);
         console.log("DBクリア失敗");
 
@@ -193,6 +201,7 @@ export const BadgeList = () => {
       //CSV出力データ取得
       axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         //CSV形式に変換
         const convert = (s) => {
@@ -264,6 +273,7 @@ export const BadgeList = () => {
         }
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data);
         setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "サーバーからの情報取得に失敗しました。"});

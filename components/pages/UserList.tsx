@@ -15,6 +15,7 @@ import {
   useAppState_UserListUpload,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 //<-- 学習者一覧画面コンポーネント -->
 
@@ -71,6 +72,9 @@ export const UserList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -99,6 +103,7 @@ export const UserList = () => {
 
       axios.get<any>(tenantApiUrl(tenant, "learners"), headerdata)
       .then((resp) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         const userID = (resp.data == null ? null : resp.data.userID);
         const userIDNotApp = (resp.data == null ? null : resp.data.userIDNotApp);
@@ -125,6 +130,7 @@ export const UserList = () => {
         setStatePage({...statePage, event: null, lock: false});
       })
       .catch((error) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         console.log("ERROR: コンポーネント(UserList) サーバデータ取得エラー(学習者一覧情報)");
         console.log(error.response == null ? error : error.response.data);
@@ -451,6 +457,8 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
   let lines = null;
   let listArray = [];
   let msg = null;
+  // 通信を頼んだときの画面の URL（ファイルの読み込みや応答を待つ間に、別の画面へ移っていたら書かない）
+  const requestRoute = statePage.route;
 
   try {
     text = await file.text();      
@@ -458,6 +466,8 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
   catch (err) { //no act
     console.log(err);
   }
+
+  if (!isCurrentRoute(requestRoute)) return;
 
   if(text == null) {
     setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "ファイルのOPENに失敗しました。"});
@@ -547,6 +557,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
 
   axios.put<any>(uploadUrl, formdata, headerdata)
   .then((resp) => {
+    if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
     let success = (resp.data != null && resp.data.success != null && resp.data.success == true);
     let msg = (resp.data != null && resp.data.msg != null) ? resp.data.msg : null;
     let exp = (resp.data != null && resp.data.exp != null) ? resp.data.exp : null;
@@ -573,6 +584,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     return;
   })
   .catch((error) => {
+    if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
     let msg = "ERROR: コンポーネント(UserList) 学習者リスト更新サーバー通信エラー";
     try {
       msg = msg + '\r\n' + error.response.data.msg;

@@ -4,6 +4,7 @@ import { Layout } from "@/components/Layout";
 import { Dialog } from "@/components/pages/Dialog";
 import { TenantContext } from "@/components/TenantContext";
 import { AppEvent, useAppState_Page } from "@/share/store/appState/main";
+import { setCurrentRoute } from "@/share/store/appState/route";
 
 import type { TenantPageProps } from "@/lib/auth";
 
@@ -27,6 +28,7 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, pa
   useEffect(() => {
     // トップは通信しない。それ以外は、開いたときに一覧を読む
     const opensWithFetch = page !== "TopPage";
+    setCurrentRoute(routeId);
     setStatePage({
       route: routeId,
       header,
@@ -37,12 +39,23 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, pa
     });
   }, [routeId, header, page, param, setStatePage]);
 
+  // テナントの画面を離れたら（テナントを選ぶ画面などへ移ったら）、URL の記録を消す。
+  // 戻ってきたときに、前に読んだ一覧を、読み直す前に出さないため
+  useEffect(
+    () => () => {
+      setCurrentRoute(null);
+      setStatePage((state) => ({ ...state, route: null }));
+    },
+    [setStatePage],
+  );
+
   return (
     <TenantContext.Provider value={tenant}>
       <Layout maxW="container.xl" loginUser={loginUser} tenant={tenant} tenantCount={tenantCount}>
         {/* 画面の状態をこの URL にそろえるまでは、前の画面（前のテナント）のデータを出さない */}
         {statePage.route === routeId && children}
-        <Dialog />
+        {/* URL を移ったら、ダイアログを作り直す（ブラウザの戻る・進むで、前の画面のダイアログを残さない） */}
+        <Dialog key={routeId} />
       </Layout>
     </TenantContext.Provider>
   );
