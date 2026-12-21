@@ -3,8 +3,10 @@ import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
 import Encoding from 'encoding-japanese';
 import { MaterialReactTable } from 'material-react-table';
+import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
   AppEvent,
@@ -12,6 +14,7 @@ import {
   useAppState_BadgeUserList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 import { CsvExportFormData } from "../Data";
 
@@ -23,6 +26,8 @@ export const BadgeUserList = () => {
   const [badgeUserListOrg, setBadgeUserList] = useAppState_BadgeUserList();
   const [stateDialogOrg, setStateDialog] = useAppState_Dialog();
   const [resultDialog, setResultDialog] = useState(null);
+  const router = useRouter();
+  const tenant = useTenant();
 
   let statePage = statePageOrg;
   let badgeUserList = badgeUserListOrg;
@@ -65,6 +70,9 @@ export const BadgeUserList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -81,18 +89,16 @@ export const BadgeUserList = () => {
     //<-- バッジ別提出ユーザー取得 -->
 
     if(startComm == true) {
-      const formdata = {
-        badge_class_id: statePage.param,
-      };
-
       const headerdata = {
         headers: {
           Accept: "application/json",
         },
       }
 
-      axios.post<any>('/api/v1/badge_userlist', formdata, headerdata)
+      // statePage.param は、URL のバッジの短い名前
+      axios.get<any>(tenantApiUrl(tenant, `badges/${encodeURIComponent(statePage.param)}`), headerdata)
       .then((resp) => { 
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         let update = {
           list: null,
           listNotApp: null,
@@ -118,6 +124,7 @@ export const BadgeUserList = () => {
         setBadgeUserList(update);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧情報)");
         console.log(err.response == null ? err : err.response.data); 
 
@@ -138,8 +145,7 @@ export const BadgeUserList = () => {
 
     if(startCommCsv == true) {
       const formdata = {
-        badge_class_id: [ statePage.param ],
-        export: true,
+        badge_keys: [ statePage.param ],
       };
 
       const headerdata = {
@@ -149,8 +155,9 @@ export const BadgeUserList = () => {
       }
 
       //CSV出力データ取得
-      axios.post<any>('/api/v1/badge_userlist', formdata, headerdata)
+      axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         //CSV形式に変換
         const convert = (s) => {
@@ -224,6 +231,7 @@ export const BadgeUserList = () => {
         }
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data); 
         setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "サーバーからの情報取得に失敗しました。"});
@@ -402,7 +410,7 @@ export const BadgeUserList = () => {
           (showBackButton == false) ? (<></>) : (
           <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
             <Button colorScheme={"gray"} fontSize={"12px"}
-              onClick={() => setStatePage({...statePage, page: AppPage.BadgeList})}
+              onClick={() => router.push(tenantPageUrl(tenant, "badges"))}
             >
              戻る
             </Button>

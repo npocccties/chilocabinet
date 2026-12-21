@@ -55,6 +55,9 @@ export const findActiveTenantsOfStaff = async (eppn: string): Promise<Tenant[]> 
 //<---- 学習者 ---->
 
 /** 学習者の一覧と、提出はあるが学習者として登録されていない ID の一覧 */
+// 学習者として登録されているかは、関連 userIDInfo の中身（userID）で絞る。
+// submitted_badges から users への外部キーは張っていないので、Prisma の { is: null }／{ isNot: null } は使わない
+// （Prisma は外部キーがあるものとして、提出の側の列が null かどうかだけを見てしまい、登録の有無で絞れない）
 export const listLearners = async (tenantId: number) => {
   const [learners, unregistered] = await Promise.all([
     prisma.users.findMany({
@@ -63,7 +66,7 @@ export const listLearners = async (tenantId: number) => {
       orderBy: { userID: "asc" },
     }),
     prisma.submittedBadges.findMany({
-      where: { tenantId, userIDInfo: { is: null } },
+      where: { tenantId, NOT: { userIDInfo: { userID: { not: "" } } } },
       select: { userID: true, userEMail: true, submittedAt: true },
       orderBy: [{ userID: "asc" }, { submittedAt: "asc" }],
       distinct: ["userID"],
@@ -102,7 +105,7 @@ export const summarizeBadges = async (tenantId: number) => {
   });
   // 学習者として登録された提出者の数（同じ人の重なりは 1 人として数える）を、1 回の問い合わせでまとめて数える
   const registered = await prisma.submittedBadges.findMany({
-    where: { tenantId, userIDInfo: { isNot: null } },
+    where: { tenantId, userIDInfo: { userID: { not: "" } } },
     select: { badgeClassId: true, userID: true },
     distinct: ["badgeClassId", "userID"],
   });
@@ -118,13 +121,23 @@ export const summarizeBadges = async (tenantId: number) => {
 };
 
 /** 短い名前から、そのテナントの提出されたバッジの badge_class_id を探す。なければ null */
-export const findBadgeClassIdByKey = async (tenantId: number, badgeKey: string): Promise<string | null> => {
+export const findBadgeClassIdByKey = async (tenantId: number, badgeKey: string): Promise<string | null> =>
+  (await findBadgeClassIdsByKeys(tenantId, [badgeKey])).get(badgeKey) ?? null;
+
+/** バッジの短い名前の並びから、そのテナントの badge_class_id を引く（読み出しは 1 回）。見つからない名前は、結果に入らない */
+export const findBadgeClassIdsByKeys = async (tenantId: number, badgeKeys: string[]): Promise<Map<string, string>> => {
+  const wanted = new Set(badgeKeys);
   const classes = await prisma.submittedBadges.findMany({
     where: { tenantId },
     select: { badgeClassId: true },
     distinct: ["badgeClassId"],
   });
-  return classes.find((row) => badgeKeyOf(row.badgeClassId) === badgeKey)?.badgeClassId ?? null;
+  const found = new Map<string, string>();
+  for (const { badgeClassId } of classes) {
+    const badgeKey = badgeKeyOf(badgeClassId);
+    if (wanted.has(badgeKey)) found.set(badgeKey, badgeClassId);
+  }
+  return found;
 };
 
 /** バッジごとの提出者（同じ人は最新の提出だけ）。学習者として登録されているかで分ける */
@@ -151,28 +164,42 @@ export const listBadgeSubmitters = async (tenantId: number, badgeClassId: string
  */
 export const exportBadgeSubmitters = async (tenantId: number, badgeClassIds: string[]) => {
   const downloadedAt = nowJst();
-  const output = [];
-  for (const badgeClassId of badgeClassIds) {
-    const [, rows] = await prisma.$transaction([
-      prisma.submittedBadges.updateMany({ where: { tenantId, badgeClassId }, data: { downloadedAt } }),
-      prisma.submittedBadges.findMany({
-        where: { tenantId, badgeClassId, userIDInfo: { isNot: null } },
-        select: {
-          userID: true,
-          userEMail: true,
-          badgeName: true,
-          badgeDescription: true,
-          badgeIssuerName: true,
-          badgeIssuedOn: true,
-          downloadedAt: true,
-        },
-        orderBy: { submittedAt: "desc" },
-        distinct: ["userID"],
-      }),
-    ]);
-    output.push(...rows);
-  }
-  return output;
+  // 選んだバッジ全部を 1 つのトランザクションで扱う（途中で失敗したときに、一部のバッジだけに日時が付かないように）
+  const [, rows] = await prisma.$transaction([
+    prisma.submittedBadges.updateMany({
+      where: { tenantId, badgeClassId: { in: badgeClassIds } },
+      data: { downloadedAt },
+    }),
+    prisma.submittedBadges.findMany({
+      where: { tenantId, badgeClassId: { in: badgeClassIds }, userIDInfo: { userID: { not: "" } } },
+      select: {
+        badgeClassId: true,
+        userID: true,
+        userEMail: true,
+        badgeName: true,
+        badgeDescription: true,
+        badgeIssuerName: true,
+        badgeIssuedOn: true,
+        downloadedAt: true,
+      },
+      orderBy: { submittedAt: "desc" },
+      distinct: ["badgeClassId", "userID"],
+    }),
+  ]);
+  // CSV の行は、選んだバッジの順に並べる（バッジの中は、新しい提出から）
+  const order = new Map(badgeClassIds.map((id, index) => [id, index]));
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => (order.get(a.row.badgeClassId) ?? 0) - (order.get(b.row.badgeClassId) ?? 0) || a.index - b.index)
+    .map(({ row }) => ({
+      userID: row.userID,
+      userEMail: row.userEMail,
+      badgeName: row.badgeName,
+      badgeDescription: row.badgeDescription,
+      badgeIssuerName: row.badgeIssuerName,
+      badgeIssuedOn: row.badgeIssuedOn,
+      downloadedAt: row.downloadedAt,
+    }));
 };
 
 /** 提出を保存する（同じ人の同じバッジの前の提出は消す。どちらもそのテナントの中だけ） */

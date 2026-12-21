@@ -81,7 +81,7 @@ npx prisma db pull
 npx prisma db seed
 ```
 
-seed は、テスト用のテナント（キー `test-tenant`。API は `/t/test-tenant/api/v1/…`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
+seed は、テスト用のテナント（キー `test-tenant`。画面は `/t/test-tenant`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
 
 3. [Prisma Studio](https://www.prisma.io/docs/concepts/components/prisma-studio)を起動します。（localhost:5555が起動する）
 ```
@@ -244,7 +244,6 @@ https://nextjs.org/docs/pages/building-your-application/configuring/environment-
 | 変数名                               | 説明                                        | デフォルト値         |必須/任意|
 | :----------------------------------- | :------------------------------------------ | :------------------- | :---- |
 |baseURL|アプリケーション起動時のURL|http://localhost:3000|必須|
-|NEXT_PUBLIC_USERLIST_TITLE|学習者一覧画面に表示されるタイトル文字列|-|必須|
 |NEXT_PUBLIC_HELP_LINK|ヘッダの「ヘルプ」をクリックした場合に開かれるURL|-|必須|
 |orthros_login_key_base64|ログインの JWT（cookie の `session_cookie`。学認・Orthros の SP が発行）の署名を確かめる公開鍵（PEM の SPKI）を base64 にしたもの。ポータル・ウォレットと同じ値|-|必須|
 |get_session_redirect_url|ログインしていないときの送り先（SP がログインさせ、`session_cookie` を付けて戻す）|/redirect|必須|
@@ -288,6 +287,7 @@ export const EXPORT_CSV_VER="20231115";
 * ログインしていないときは、`get_session_redirect_url` へ送ります。SP でログインすると、`session_cookie`（JWT）が付いて戻ります。
 * キャビネットには、複数の組織（テナント）が同居します。テナントどうしは独立したキャビネットとして扱い、互いのデータは見えません。
 * 学習者の設定・バッジ提出状況の確認ができるのは、そのテナントの職員（DB の `staff` 表に eppn を登録した人）だけです。ログインしていても、どのテナントの職員でもなければ、「使う権限がありません」の画面を出します。
+* 職員の画面は、テナントごとに `/t/テナントのキー`（トップ）、`/t/テナントのキー/learners`（学習者一覧）、`/t/テナントのキー/badges`（提出バッジ一覧）です。`/` は、職員として見られるテナントが 1 つならそのトップへ移り、2 つ以上なら選ぶ画面を出します。学習者一覧のタイトルは、テナントの設定（`userlist_title`）から出します。
 * システム管理者（`system_admin_eppns`）は、テナント・職員・トップの追加項目を管理します。学習者や提出されたバッジは見られません。
 * 提出の受け口は、テナントごとに `/t/テナントのキー/api/v1/submission_badge` です。ウォレットの提出先の URL（`badge_consumers.cabinet_url`）を `https://キャビネットのホスト/t/テナントのキー` にします。ウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。使わない・削除したテナントや、存在しないキーへの提出は、400・理由コード 100 で断ります。
 * 画面の右上の「ログアウト」で、キャビネットの cookie を消して `logout_redirect_url` へ移ります。

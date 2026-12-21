@@ -92,7 +92,7 @@ describe("GET /t/[key]/api/v1/badges（提出されたバッジの集計）", ()
     });
     expect(mockPrisma.submittedBadges.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { tenantId: 1, userIDInfo: { isNot: null } },
+        where: { tenantId: 1, userIDInfo: { userID: { not: "" } } },
         distinct: ["badgeClassId", "userID"],
       }),
     );

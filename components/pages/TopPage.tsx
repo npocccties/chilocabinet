@@ -1,41 +1,16 @@
 import { Flex, Box, Button } from "@chakra-ui/react";
+import { useRouter } from "next/router";
 
-import {
-  AppPage,
-  AppHeader,
-  AppEvent,
-  useAppState_Page,
-} from "@/share/store/appState/main";
+import { tenantPageUrl, useTenant } from "@/components/TenantContext";
+import { AppPage, useAppState_Page } from "@/share/store/appState/main";
 
-//<-- 学習者一覧画面コンポーネント -->
+//<-- トップ画面コンポーネント -->
 
 export const TopPage = () => {
 
-  const [statePage, setStatePage] = useAppState_Page();
-
-  const openUserList = (state) => {
-    if(state.lock && statePage.page != AppPage.TopPage) {
-      return state;
-    }
-    const update = {...state};
-    update.header = AppHeader.UserList;
-    update.page = AppPage.UserList;
-    update.event = AppEvent.OpenPage;
-    update.lock = true;
-    return update;
-  };
-
-  const openBadgeList = (state) => {
-    if(state.lock  && statePage.page != AppPage.TopPage) {
-      return state;
-    }
-    const update = {...state};
-    update.header = AppHeader.BadgeList;
-    update.page = AppPage.BadgeList;
-    update.event = AppEvent.OpenPage;
-    update.lock = true;
-    return update;
-  };
+  const [statePage] = useAppState_Page();
+  const router = useRouter();
+  const tenant = useTenant();
 
   //<---- 画面表示 ---->
 
@@ -56,12 +31,12 @@ export const TopPage = () => {
           バッジキャビネット 
         </Box>
         <Box m={10}>
-          <Button width={400} height={100} fontSize={"32px"} colorScheme={"gray"} onClick={() => setStatePage(openUserList)}>
+          <Button width={400} height={100} fontSize={"32px"} colorScheme={"gray"} onClick={() => router.push(tenantPageUrl(tenant, "learners"))}>
             学習者一覧
           </Button>
         </Box>
         <Box m={10}>
-          <Button width={400} height={100} fontSize={"32px"} colorScheme={"gray"} onClick={() => setStatePage(openBadgeList)}>
+          <Button width={400} height={100} fontSize={"32px"} colorScheme={"gray"} onClick={() => router.push(tenantPageUrl(tenant, "badges"))}>
             提出バッジ一覧
           </Button>
         </Box>

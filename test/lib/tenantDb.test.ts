@@ -5,6 +5,7 @@ import {
   exportBadgeSubmitters,
   findActiveTenantsOfStaff,
   findBadgeClassIdByKey,
+  findBadgeClassIdsByKeys,
   isLearner,
   listLearners,
   replaceLearners,
@@ -61,7 +62,7 @@ describe("テナントの条件", () => {
     await listLearners(TENANT_ID);
 
     expect(whereOf(mockPrisma.users.findMany)).toEqual({ tenantId: TENANT_ID });
-    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { is: null } });
+    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, NOT: { userIDInfo: { userID: { not: "" } } } });
   });
 
   test("学習者の置き換えは、そのテナントの学習者だけを消して入れ直す", async () => {
@@ -119,7 +120,7 @@ describe("テナントの条件", () => {
     const result = await summarizeBadges(TENANT_ID);
 
     expect(whereOf(mockPrisma.submittedBadges.groupBy)).toEqual({ tenantId: TENANT_ID });
-    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { isNot: null } });
+    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { userID: { not: "" } } });
     expect(result[0]).toEqual(
       expect.objectContaining({ badgeKey: badgeKeyOf("https://lms.example.org/a"), _count: { _all: 3, userID: 2 } }),
     );
@@ -135,17 +136,39 @@ describe("テナントの条件", () => {
     expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID });
   });
 
-  test("CSV の書き出しで付ける日時も、読み出しも、そのテナントの中だけ", async () => {
-    mockPrisma.submittedBadges.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.submittedBadges.findMany.mockResolvedValue([{ userID: "u1" }]);
+  test("CSV の書き出しで付ける日時も、読み出しも、そのテナントの中だけ（選んだバッジをまとめて 1 回で扱い、選んだ順に並べる）", async () => {
+    const A = "https://lms.example.org/a";
+    const B = "https://lms.example.org/b";
+    const row = (badgeClassId: string, userID: string) => ({
+      badgeClassId,
+      userID,
+      userEMail: `${userID}@example.org`,
+      badgeName: "テストコース",
+      badgeDescription: "説明",
+      badgeIssuerName: "発行者",
+      badgeIssuedOn: null,
+      downloadedAt: null,
+    });
+    mockPrisma.submittedBadges.updateMany.mockResolvedValue({ count: 3 });
+    // DB からは新しい提出の順に返る（バッジは混ざっている）
+    mockPrisma.submittedBadges.findMany.mockResolvedValue([row(A, "u2"), row(B, "u1"), row(A, "u1")]);
 
-    await expect(exportBadgeSubmitters(TENANT_ID, ["https://lms.example.org/a"])).resolves.toEqual([{ userID: "u1" }]);
-    expect(whereOf(mockPrisma.submittedBadges.updateMany)).toEqual({ tenantId: TENANT_ID, badgeClassId: "https://lms.example.org/a" });
+    const output = await exportBadgeSubmitters(TENANT_ID, [B, A]);
+
+    expect(output.map((r) => r.userID)).toEqual(["u1", "u2", "u1"]);
+    expect(output.map((r) => r.badgeName)).toEqual(["テストコース", "テストコース", "テストコース"]);
+    // CSV の行に badge_class_id は入れない（前と同じ形）
+    expect(output[0]).not.toHaveProperty("badgeClassId");
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(whereOf(mockPrisma.submittedBadges.updateMany)).toEqual({ tenantId: TENANT_ID, badgeClassId: { in: [B, A] } });
     expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({
       tenantId: TENANT_ID,
-      badgeClassId: "https://lms.example.org/a",
-      userIDInfo: { isNot: null },
+      badgeClassId: { in: [B, A] },
+      userIDInfo: { userID: { not: "" } },
     });
+    expect(mockPrisma.submittedBadges.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ distinct: ["badgeClassId", "userID"] }),
+    );
   });
 
   test("全部消すのは、そのテナントの学習者と提出されたバッジだけ", async () => {
@@ -153,6 +176,20 @@ describe("テナントの条件", () => {
 
     expect(whereOf(mockPrisma.users.deleteMany)).toEqual({ tenantId: TENANT_ID });
     expect(whereOf(mockPrisma.submittedBadges.deleteMany)).toEqual({ tenantId: TENANT_ID });
+  });
+});
+
+describe("findBadgeClassIdsByKeys", () => {
+  test("いくつのバッジを指定しても、読み出しは 1 回で、そのテナントの中だけ。見つからない名前は結果に入らない", async () => {
+    const A = "https://lms.example.org/a";
+    const B = "https://lms.example.org/b";
+    mockPrisma.submittedBadges.findMany.mockResolvedValue([{ badgeClassId: A }, { badgeClassId: B }]);
+
+    const found = await findBadgeClassIdsByKeys(TENANT_ID, [badgeKeyOf(A), badgeKeyOf(B), "0000000000000000"]);
+
+    expect(found).toEqual(new Map([[badgeKeyOf(A), A], [badgeKeyOf(B), B]]));
+    expect(mockPrisma.submittedBadges.findMany).toHaveBeenCalledTimes(1);
+    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID });
   });
 });
 

@@ -28,6 +28,11 @@ export const Dialog = () => {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const [delayClosing, setDelayClosing] = useState(false);
+  // 全部消すの確認を閉じるまでの待ち。待つ間に別の画面へ移ったら（部品がなくなったら）取り消す
+  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (closeTimer.current != null) clearTimeout(closeTimer.current);
+  }, []);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [trainingFlags, setTrainingFlags] = useState<string[]>([]);
@@ -54,10 +59,12 @@ export const Dialog = () => {
     //DB削除時警告のためのダイアログ閉じるディレイ処理
     if(stateDialog.type == 1 && yesno === true && stateDialog.setResult != null) {
       setDelayClosing(true);
-      setTimeout(() => {
+      closeTimer.current = setTimeout(() => {
+        closeTimer.current = null;
         onClose();
         setDelayClosing(false);
-        setStatePage({...statePage, event: null, lock: false});
+        // 今の画面の状態（URL の印など）を保ったまま、ダイアログの表示だけを終える
+        setStatePage((state) => ({...state, event: null, lock: false}));
         stateDialog.setResult({type: stateDialog.type, yesno: yesno});
       }, 1000);
     }
@@ -65,7 +72,7 @@ export const Dialog = () => {
     //その他のダイアログ閉じる処理
     else {
       onClose();
-      setStatePage({...statePage, event: null, lock: false});
+      setStatePage((state) => ({...state, event: null, lock: false}));
       if(stateDialog.type == 3 && yesno === true && stateDialog.setResult != null) {
         const form: CsvExportFormData = formData;
         console.log('formData', form)

@@ -6,8 +6,10 @@ import {
   MaterialReactTable,
   type MRT_RowSelectionState,
 } from 'material-react-table';
+import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
   AppEvent,
@@ -15,6 +17,7 @@ import {
   useAppState_BadgeList,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 import { CsvExportFormData } from "../Data";
 
@@ -27,6 +30,8 @@ export const BadgeList = () => {
   const [stateDialogOrg, setStateDialog] = useAppState_Dialog();
   const [resultDialog, setResultDialog] = useState(null);
   const [rowSelection, setRowSelection] = useState<MRT_RowSelectionState>({});
+  const router = useRouter();
+  const tenant = useTenant();
 
   let stateDialog = stateDialogOrg;
   let badgeList = badgeListOrg;
@@ -74,6 +79,9 @@ export const BadgeList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -90,8 +98,9 @@ export const BadgeList = () => {
     //<---- バッジ一覧取得処理 ---->
 
     if(startComm == true) {
-      axios.get<any>('/api/v1/badgelist')
+      axios.get<any>(tenantApiUrl(tenant, "badges"))
       .then((resp) => { 
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         let update = {
           list: null,
           connecting: false,
@@ -112,6 +121,7 @@ export const BadgeList = () => {
         setBadgeList(update);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeList) サーバデータ取得エラー(能力バッジ一覧情報)");
         console.log(err.response == null ? err : err.response.data);
 
@@ -128,24 +138,24 @@ export const BadgeList = () => {
     //<---- DB全削除処理 ---->
 
     if(startClear == true) {
-      const formdata = {
-        parameter_clear_db_ok: "Clear DB OK",
-      };
-
+      // 消すテナントのキーを本文に入れて、API の側で URL のテナントと合うかを確かめる
       const headerdata = {
         headers: {
           Accept: "application/json",
         },
+        data: { tenant_key: tenant.key },
       };
 
-      axios.post<any>('/api/v1/cleardb', formdata, headerdata)
+      axios.delete<any>(tenantApiUrl(tenant, "badges"), headerdata)
       .then(() => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("DBクリア成功");
 
         statePage = {...statePage, event: AppEvent.OpenPage, lock: true};
         setStatePage(statePage);
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log(err.response == null ? err : err.response.data);
         console.log("DBクリア失敗");
 
@@ -162,25 +172,24 @@ export const BadgeList = () => {
     }
     else if(startCommCsv == true) {
 
-      const badge_class_id = [];
+      // 選んだバッジを、URL に使う短い名前（badgeKey）で API に渡す
+      const badge_keys = [];
       const keys = Object.keys(rowSelection);
    
       keys.forEach((key) => {
         try {
-          const id = badgeList.list[key].badgeClassId;
-          const idx = badge_class_id.length;
-          badge_class_id[idx] = id;
+          const badgeKey = badgeList.list[key].badgeKey;
+          if (badgeKey != null) {
+            badge_keys.push(badgeKey);
+          }
         }
         catch(e){
           //no act
         }
       });
 
-      console.log(badge_class_id);
- 
       const formdata = {
-        badge_class_id: badge_class_id, 
-        export: true,
+        badge_keys: badge_keys,
       };
 
       const headerdata = {
@@ -190,10 +199,9 @@ export const BadgeList = () => {
       }
 
       //CSV出力データ取得
-      axios.post<any>('/api/v1/badge_userlist', formdata, headerdata)
+      axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
-
-        console.log(resp.data);
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         //CSV形式に変換
         const convert = (s) => {
@@ -265,6 +273,7 @@ export const BadgeList = () => {
         }
       })
       .catch((err) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data);
         setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "サーバーからの情報取得に失敗しました。"});
@@ -297,6 +306,7 @@ export const BadgeList = () => {
             issuer: o.badgeIssuerName,
             count: ((o._count == null) ? null : o._count.userID),
             classid: o.badgeClassId,
+            badgeKey: o.badgeKey,
             service: service, 
           };
         });
@@ -308,17 +318,14 @@ export const BadgeList = () => {
   // <---- ハンドラ定義 提出者数セルクリック(バッジ別提出者一覧画面へ移動) ---->
 
   const onClick_moveBadgeUserList = (index) => {
-    let classid = null;
+    let badgeKey = null;
     try {
-      classid = tableData[index].classid;
+      badgeKey = tableData[index].badgeKey;
     }catch(exp) { //no act
     }
- 
-    //console.log(`index=${index}, classid=${classid}`);
 
-    if(classid != null && statePage.page == AppPage.BadgeList && statePage.lock == false) {
-      statePage = {...statePage, page: AppPage.BadgeUserList, event: AppEvent.OpenPage, param: classid, };
-      setStatePage(statePage);
+    if(badgeKey != null && statePage.page == AppPage.BadgeList && statePage.lock == false) {
+      router.push(tenantPageUrl(tenant, `badges/${encodeURIComponent(badgeKey)}`));
     }
   }
 
