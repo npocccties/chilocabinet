@@ -61,7 +61,7 @@ describe("テナントの条件", () => {
     await listLearners(TENANT_ID);
 
     expect(whereOf(mockPrisma.users.findMany)).toEqual({ tenantId: TENANT_ID });
-    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { is: null } });
+    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, NOT: { userIDInfo: { userID: { not: "" } } } });
   });
 
   test("学習者の置き換えは、そのテナントの学習者だけを消して入れ直す", async () => {
@@ -119,7 +119,7 @@ describe("テナントの条件", () => {
     const result = await summarizeBadges(TENANT_ID);
 
     expect(whereOf(mockPrisma.submittedBadges.groupBy)).toEqual({ tenantId: TENANT_ID });
-    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { isNot: null } });
+    expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({ tenantId: TENANT_ID, userIDInfo: { userID: { not: "" } } });
     expect(result[0]).toEqual(
       expect.objectContaining({ badgeKey: badgeKeyOf("https://lms.example.org/a"), _count: { _all: 3, userID: 2 } }),
     );
@@ -144,7 +144,7 @@ describe("テナントの条件", () => {
     expect(whereOf(mockPrisma.submittedBadges.findMany)).toEqual({
       tenantId: TENANT_ID,
       badgeClassId: "https://lms.example.org/a",
-      userIDInfo: { isNot: null },
+      userIDInfo: { userID: { not: "" } },
     });
   });
 

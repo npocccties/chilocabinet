@@ -55,6 +55,9 @@ export const findActiveTenantsOfStaff = async (eppn: string): Promise<Tenant[]> 
 //<---- 学習者 ---->
 
 /** 学習者の一覧と、提出はあるが学習者として登録されていない ID の一覧 */
+// 学習者として登録されているかは、関連 userIDInfo の中身（userID）で絞る。
+// submitted_badges から users への外部キーは張っていないので、Prisma の { is: null }／{ isNot: null } は使わない
+// （Prisma は外部キーがあるものとして、提出の側の列が null かどうかだけを見てしまい、登録の有無で絞れない）
 export const listLearners = async (tenantId: number) => {
   const [learners, unregistered] = await Promise.all([
     prisma.users.findMany({
@@ -63,7 +66,7 @@ export const listLearners = async (tenantId: number) => {
       orderBy: { userID: "asc" },
     }),
     prisma.submittedBadges.findMany({
-      where: { tenantId, userIDInfo: { is: null } },
+      where: { tenantId, NOT: { userIDInfo: { userID: { not: "" } } } },
       select: { userID: true, userEMail: true, submittedAt: true },
       orderBy: [{ userID: "asc" }, { submittedAt: "asc" }],
       distinct: ["userID"],
@@ -102,7 +105,7 @@ export const summarizeBadges = async (tenantId: number) => {
   });
   // 学習者として登録された提出者の数（同じ人の重なりは 1 人として数える）を、1 回の問い合わせでまとめて数える
   const registered = await prisma.submittedBadges.findMany({
-    where: { tenantId, userIDInfo: { isNot: null } },
+    where: { tenantId, userIDInfo: { userID: { not: "" } } },
     select: { badgeClassId: true, userID: true },
     distinct: ["badgeClassId", "userID"],
   });
@@ -156,7 +159,7 @@ export const exportBadgeSubmitters = async (tenantId: number, badgeClassIds: str
     const [, rows] = await prisma.$transaction([
       prisma.submittedBadges.updateMany({ where: { tenantId, badgeClassId }, data: { downloadedAt } }),
       prisma.submittedBadges.findMany({
-        where: { tenantId, badgeClassId, userIDInfo: { isNot: null } },
+        where: { tenantId, badgeClassId, userIDInfo: { userID: { not: "" } } },
         select: {
           userID: true,
           userEMail: true,
