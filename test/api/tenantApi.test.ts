@@ -238,6 +238,24 @@ describe("CSV の書き出しの API", () => {
     expect(mockDb.exportBadgeSubmitters).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["文字コード付きの JSON", "application/json; charset=utf-8", 200],
+    ["JSON に似た別の形", "application/jsonx", 415],
+  ])("%s（%s）は %i", async (_label, contentType, status) => {
+    mockDb.findBadgeClassIdsByKeys.mockResolvedValue(new Map([["key-a", "https://lms.example.org/a"]]));
+    mockDb.exportBadgeSubmitters.mockResolvedValue([]);
+
+    const res = await call(exportHandler, {
+      key: "univ-a",
+      method: "POST",
+      eppn: "staff1@example.org",
+      headers: { "content-type": contentType },
+      body: { badge_keys: ["key-a"] },
+    });
+
+    expect(res.statusCode).toBe(status);
+  });
+
   test("テナントの中にないバッジが含まれていたら 404 で、日時を付けない", async () => {
     mockDb.findBadgeClassIdsByKeys.mockResolvedValue(new Map([["key-a", "https://lms.example.org/a"]]));
 
