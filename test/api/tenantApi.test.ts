@@ -4,6 +4,7 @@ import { createRequest, createResponse } from "node-mocks-http";
 import { withTenantApi } from "@/lib/auth";
 import { handleSubmissionBadge } from "@/lib/submissionBadge";
 import * as tenantDb from "@/lib/tenantDb";
+import exportHandler from "@/pages/api/t/[key]/v1/badges/export";
 import badgesHandler from "@/pages/api/t/[key]/v1/badges/index";
 import learnersHandler from "@/pages/api/t/[key]/v1/learners";
 import submissionHandler from "@/pages/api/t/[key]/v1/submission_badge";
@@ -44,10 +45,16 @@ afterAll(() => {
 
 const call = async (
   handler: (req: ApiRequest, res: ApiResponse) => unknown,
-  { key, method = "GET", eppn, body = {} }: { key: string; method?: string; eppn?: string; body?: object },
+  {
+    key,
+    method = "GET",
+    eppn,
+    body = {},
+    headers = {},
+  }: { key: string; method?: string; eppn?: string; body?: object; headers?: Record<string, string> },
 ) => {
   const cookies: Record<string, string> = eppn ? { session_cookie: await signLoginJwt({ eppn, displayName: "テスト 職員" }) } : {};
-  const req = createRequest<ApiRequest>({ method: method as "GET", url: `/api/t/${key}/v1/test`, query: { key }, cookies, body });
+  const req = createRequest<ApiRequest>({ method: method as "GET", url: `/api/t/${key}/v1/test`, query: { key }, cookies, body, headers });
   const res = createResponse<ApiResponse>();
   await handler(req, res);
   return res;
@@ -178,10 +185,71 @@ describe("提出の受け口（ログインは要らない）", () => {
     expect(mockHandleSubmission).not.toHaveBeenCalled();
   });
 
+  test.each([["大文字を含む", "Univ-A"], ["短すぎる", "ab"], ["記号を含む", "univ_a"], ["長すぎる", "a".repeat(33)]])(
+    "キーの形に合わない（%s）ものは、DB を引かずに同じ応答で断る",
+    async (_label, key) => {
+      const res = await call(submissionHandler, { key, method: "POST" });
+
+      expect(res.statusCode).toBe(400);
+      expect(res._getJSONData()).toEqual({ reason_code: 100, reason_msg: "Error, submission is not accepted." });
+      expect(mockDb.findTenantByKey).not.toHaveBeenCalled();
+      expect(mockHandleSubmission).not.toHaveBeenCalled();
+    },
+  );
+
   test("POST 以外は 405", async () => {
     const res = await call(submissionHandler, { key: "univ-a", method: "GET" });
 
     expect(res.statusCode).toBe(405);
     expect(mockDb.findTenantByKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("CSV の書き出しの API", () => {
+  const JSON_HEADERS = { "content-type": "application/json" };
+
+  test("JSON で送られたら、URL のテナントの中でバッジを引いて書き出す", async () => {
+    mockDb.findBadgeClassIdsByKeys.mockResolvedValue(new Map([["key-a", "https://lms.example.org/a"]]));
+    mockDb.exportBadgeSubmitters.mockResolvedValue([]);
+
+    const res = await call(exportHandler, {
+      key: "univ-a",
+      method: "POST",
+      eppn: "staff1@example.org",
+      headers: JSON_HEADERS,
+      body: { badge_keys: ["key-a"] },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(mockDb.findBadgeClassIdsByKeys).toHaveBeenCalledWith(1, ["key-a"]);
+    expect(mockDb.exportBadgeSubmitters).toHaveBeenCalledWith(1, ["https://lms.example.org/a"]);
+  });
+
+  test("JSON 以外（ほかのサイトのフォームなど）で送られたら 415 で、日時を付けない", async () => {
+    const res = await call(exportHandler, {
+      key: "univ-a",
+      method: "POST",
+      eppn: "staff1@example.org",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: { badge_keys: ["key-a"] },
+    });
+
+    expect(res.statusCode).toBe(415);
+    expect(mockDb.exportBadgeSubmitters).not.toHaveBeenCalled();
+  });
+
+  test("テナントの中にないバッジが含まれていたら 404 で、日時を付けない", async () => {
+    mockDb.findBadgeClassIdsByKeys.mockResolvedValue(new Map([["key-a", "https://lms.example.org/a"]]));
+
+    const res = await call(exportHandler, {
+      key: "univ-a",
+      method: "POST",
+      eppn: "staff1@example.org",
+      headers: JSON_HEADERS,
+      body: { badge_keys: ["key-a", "key-x"] },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(mockDb.exportBadgeSubmitters).not.toHaveBeenCalled();
   });
 });
