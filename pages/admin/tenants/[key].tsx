@@ -28,6 +28,7 @@ import {
   Tr,
   useDisclosure,
 } from "@chakra-ui/react";
+import axios from "axios";
 import NextLink from "next/link";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -55,7 +56,7 @@ const NoticeBox: React.FC<{ notice: Notice }> = ({ notice }) =>
     </Alert>
   ) : null;
 
-// テナントの編集（システム管理者）：基本の情報、提出先の URL、職員、使う／使わない、完全に削除
+// テナントの編集（システム管理者）：基本の情報、提出先の URL、職員、トップの追加項目、使う／使わない、完全に削除
 const EditTenant: NextPage<AdminPageProps> = (props) => {
   const router = useRouter();
   const tenantKey = typeof router.query.key === "string" ? router.query.key : "";
@@ -67,35 +68,55 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
     () =>
       adminApi
         .get<{ tenant: AdminTenantDetail }>(adminTenantUrl(tenantKey))
-        .then((res) => ({ key: tenantKey, tenant: res.data.tenant, error: null }))
-        .catch((err) => ({ key: tenantKey, tenant: null, error: errorMessageOf(err) })),
+        .then((res) => ({ key: tenantKey, tenant: res.data.tenant, error: null, notFound: false }))
+        .catch((err) => {
+          const notFound = axios.isAxiosError(err) && err.response?.status === 404;
+          const error = notFound
+            ? "テナントが見つかりません。ほかの管理者が完全に削除した可能性があります"
+            : errorMessageOf(err);
+          return { key: tenantKey, tenant: null, error, notFound };
+        }),
     [tenantKey],
   );
 
-  // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）
-  // 読み直しが重なったときは、最後に頼んだものの応答だけを使う（あとから届いた古い応答で上書きしない）
+  // 読み込みが重なったときは、最後に頼んだものの応答だけを使う（あとから届いた古い応答で上書きしない）。
+  // URL のキーが変わったとき（戻る・進むなど）も、新しく読み込むので、前のキーの読み込みの応答は捨てられる
   const loadSeq = useRef(0);
+
+  // 今の URL のキー。前のキーの画面で始めた保存が、キーが変わったあとに終わっても、その読み直しをしないために使う
+  const currentKey = useRef(tenantKey);
+  useEffect(() => {
+    currentKey.current = tenantKey;
+  }, [tenantKey]);
+
+  // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）。
+  // ただし、テナントがなくなっていた（404）ときは、内容を消して、そのことを出す（操作できるように見せたままにしない）
   const load = useCallback(async (): Promise<string | null> => {
+    // 前のキーの画面の保存が、戻る・進むのあとに終わったときは、読み直さない（今のキーの読み込みを古いものとして捨てさせない）
+    if (currentKey.current !== tenantKey) {
+      return null;
+    }
     const seq = ++loadSeq.current;
     const result = await fetchTenant();
-    if (result.error) {
+    if (result.error && !result.notFound) {
+      // まだこのキーの内容がない（戻る・進むで来たばかりで、その読み込みの応答を捨てた）ときは、誤りを出す（読み込み中のままにしない）
+      if (seq === loadSeq.current && currentKey.current === tenantKey) {
+        setLoaded((prev) => (prev?.key === tenantKey ? prev : result));
+      }
       return result.error;
     }
-    if (seq === loadSeq.current) {
+    if (seq === loadSeq.current && currentKey.current === tenantKey) {
       setLoaded(result);
     }
-    return null;
-  }, [fetchTenant]);
+    return result.error;
+  }, [fetchTenant, tenantKey]);
 
   useEffect(() => {
     if (!tenantKey) {
       return;
     }
-    let active = true;
-    fetchTenant().then((result) => active && setLoaded(result));
-    return () => {
-      active = false;
-    };
+    const seq = ++loadSeq.current;
+    fetchTenant().then((result) => seq === loadSeq.current && setLoaded(result));
   }, [tenantKey, fetchTenant]);
 
   const current = loaded?.key === tenantKey ? loaded : null;
@@ -128,6 +149,8 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
           <Divider />
           <StaffSection tenant={tenant} onChanged={load} />
           <Divider />
+          <TopLinksSection key={`links:${tenant.key}`} tenant={tenant} onSaved={load} />
+          <Divider />
           <StatusSection tenant={tenant} onChanged={load} onPurged={() => router.push("/admin")} />
         </>
       )}
@@ -143,17 +166,39 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
   const [notice, setNotice] = useState<Notice>(null);
   const [saving, setSaving] = useState(false);
 
+  // 読み直しでサーバーの値が変わったら（自分の保存、ほかの管理者の変更）、入力欄もその値にする。
+  // 古い値のまま保存して、ほかの管理者の変更を戻さないため（API でも、変える前の値で確かめて断る）
+  const [synced, setSynced] = useState({ name: tenant.name, userlistTitle: tenant.userlistTitle });
+  if (synced.name !== tenant.name || synced.userlistTitle !== tenant.userlistTitle) {
+    // 入力欄で直していた内容が、読み直した内容とも違うときだけ知らせる（自分の保存の読み直しでは知らせない。
+    // サーバーは前後の空白を除いて保存するので、除いてから比べる）
+    // （SQL で前後に空白を付けて入れた値も、空白を除いて比べる）
+    const inputDirty = name.trim() !== synced.name.trim() || userlistTitle.trim() !== synced.userlistTitle.trim();
+    const inputMatches = name.trim() === tenant.name.trim() && userlistTitle.trim() === tenant.userlistTitle.trim();
+    if (inputDirty && !inputMatches) {
+      setNotice({ status: "error", message: "ほかの管理者が基本の情報を変えたため、最新の内容を読み直しました。保存していない変更は消えました" });
+    }
+    setSynced({ name: tenant.name, userlistTitle: tenant.userlistTitle });
+    setName(tenant.name);
+    setUserlistTitle(tenant.userlistTitle);
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
     setNotice(null);
     try {
-      await adminApi.put(adminTenantUrl(tenant.key), { tenant_name: name, userlist_title: userlistTitle });
+      await adminApi.put(adminTenantUrl(tenant.key), {
+        tenant_name: name,
+        userlist_title: userlistTitle,
+        before: { tenant_name: synced.name, userlist_title: synced.userlistTitle },
+      });
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
-      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
-      void onSaved();
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
+      // （読み直しの前に打った内容が、読み直しで消えないように）
+      await onSaved();
     }
     setSaving(false);
   };
@@ -169,11 +214,11 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
         </FormControl>
         <FormControl isRequired>
           <FormLabel>テナント名</FormLabel>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={256} />
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={256} isDisabled={saving} />
         </FormControl>
         <FormControl>
           <FormLabel>学習者一覧のタイトル</FormLabel>
-          <Input value={userlistTitle} onChange={(e) => setUserlistTitle(e.target.value)} maxLength={256} />
+          <Input value={userlistTitle} onChange={(e) => setUserlistTitle(e.target.value)} maxLength={256} isDisabled={saving} />
           <FormHelperText>空なら、学習者一覧の見出しにタイトルを付けません。</FormHelperText>
         </FormControl>
         <NoticeBox notice={notice} />
@@ -320,6 +365,207 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
         </Flex>
       </form>
       <NoticeBox notice={notice} />
+    </Stack>
+  );
+};
+
+//<---- トップの追加項目 ---->
+
+type DraftLink = { id: number; label: string; url: string };
+type DraftGroup = { id: number; heading: string; links: DraftLink[] };
+
+// 並べ替えても入力欄が入れ替わらないよう、見出しとリンクに画面の中だけの番号を付ける
+let nextDraftId = 0;
+const draftId = () => ++nextDraftId;
+
+const toDraft = (groups: AdminTenantDetail["topLinks"]): DraftGroup[] =>
+  groups.map((group) => ({
+    id: draftId(),
+    heading: group.heading,
+    links: group.links.map((link) => ({ id: draftId(), label: link.label, url: link.url })),
+  }));
+
+// 送る形にする。サーバーと同じく前後の空白を除く（読み直した内容と比べるときに、空白の違いで別のものと見なさないため）
+const trimmedLinks = (groups: AdminTenantDetail["topLinks"]): AdminTenantDetail["topLinks"] =>
+  groups.map((group) => ({
+    heading: group.heading.trim(),
+    links: group.links.map(({ label, url }) => ({ label: label.trim(), url: url.trim() })),
+  }));
+
+const fromDraft = (groups: DraftGroup[]): AdminTenantDetail["topLinks"] => trimmedLinks(groups);
+
+/** 並びの i 番目を、i + step 番目と入れ替える（端を越えるときはそのまま） */
+const moved = <T,>(items: T[], i: number, step: -1 | 1): T[] => {
+  const j = i + step;
+  if (j < 0 || j >= items.length) {
+    return items;
+  }
+  const next = [...items];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+};
+
+const emptyLink = (): DraftLink => ({ id: draftId(), label: "", url: "" });
+
+// 見出しとリンクを画面の中で直してから、「保存」でまとめて置き換える
+const TopLinksSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise<string | null> }> = ({ tenant, onSaved }) => {
+  const [draft, setDraft] = useState<DraftGroup[]>(() => toDraft(tenant.topLinks));
+  const [notice, setNotice] = useState<Notice>(null);
+  const [saving, setSaving] = useState(false);
+
+  // 読み直しでサーバーの内容が変わったら（自分の保存、ほかの管理者の変更）、画面の内容もそれにする。
+  // synced はサーバーの値のまま持つ（保存のときに、変える前の内容として送る）。画面の内容と比べるときは、
+  // 両方とも前後の空白を除いた形にそろえる（SQL で空白を付けて入れた値を、直していないのに直したと見なさない）
+  const serverKey = JSON.stringify(tenant.topLinks);
+  const [synced, setSynced] = useState(serverKey);
+  const comparable = (key: string) => JSON.stringify(trimmedLinks(JSON.parse(key)));
+  if (synced !== serverKey) {
+    // 画面で直していた内容が、読み直した内容とも違うときだけ知らせる（自分の保存の読み直しでは知らせない）
+    const draftKey = JSON.stringify(fromDraft(draft));
+    if (draftKey !== comparable(synced) && draftKey !== comparable(serverKey)) {
+      setNotice({ status: "error", message: "ほかの管理者が追加項目を変えたため、最新の内容を読み直しました。保存していない変更は消えました" });
+    }
+    setSynced(serverKey);
+    setDraft(toDraft(tenant.topLinks));
+  }
+  const dirty = JSON.stringify(fromDraft(draft)) !== comparable(synced);
+
+  // 画面で直したら、前の保存の結果の知らせは消す（直したあとも「保存しました」と出したままにしない）
+  const edit = (change: (groups: DraftGroup[]) => DraftGroup[]) => {
+    setNotice(null);
+    setDraft(change);
+  };
+
+  const updateGroup = (groupId: number, change: (group: DraftGroup) => DraftGroup) =>
+    edit((groups) => groups.map((group) => (group.id === groupId ? change(group) : group)));
+  const updateLink = (groupId: number, linkId: number, change: Partial<DraftLink>) =>
+    updateGroup(groupId, (group) => ({
+      ...group,
+      links: group.links.map((link) => (link.id === linkId ? { ...link, ...change } : link)),
+    }));
+
+  const save = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      await adminApi.put(adminTenantUrl(tenant.key, "top-links"), { groups: fromDraft(draft), before: JSON.parse(synced) });
+      setNotice(withReloadError("保存しました", await onSaved()));
+    } catch (err) {
+      setNotice({ status: "error", message: errorMessageOf(err) });
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
+      // （読み直しの前に打った内容が、読み直しで消えないように）
+      await onSaved();
+    }
+    setSaving(false);
+  };
+
+  return (
+    <Stack spacing={4}>
+      <Heading size={"md"}>トップの追加項目</Heading>
+      <Box fontSize={"sm"} color={"gray.600"}>
+        職員の画面のトップに、見出しとリンクを並べます。リンクは新しいタブで開きます。URL は https:// か http:// で始まるものだけです。
+      </Box>
+      {/* 保存の間は直させない（保存中に直した内容が、読み直しで消えないように） */}
+      <Box as="fieldset" disabled={saving} border={"none"} p={0} m={0} minW={0}>
+        <Stack spacing={4}>
+          {draft.length === 0 && <Box>まだ追加項目はありません。</Box>}
+          {draft.map((group, i) => (
+            <Stack key={group.id} spacing={3} borderWidth={"1px"} borderRadius={"md"} p={4}>
+              <Flex gap={2} alignItems={"flex-end"} wrap={"wrap"}>
+                <FormControl isRequired maxW={"360px"}>
+                  <FormLabel>見出し</FormLabel>
+                  <Input
+                    value={group.heading}
+                    onChange={(e) => updateGroup(group.id, (g) => ({ ...g, heading: e.target.value }))}
+                    maxLength={256}
+                  />
+                </FormControl>
+                <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, -1))} isDisabled={i === 0}>
+                  見出しを上へ
+                </Button>
+                <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, 1))} isDisabled={i === draft.length - 1}>
+                  見出しを下へ
+                </Button>
+                <Button
+                  size={"sm"}
+                  variant={"outline"}
+                  colorScheme={"red"}
+                  onClick={() => edit((groups) => groups.filter((g) => g.id !== group.id))}
+                >
+                  見出しを削除
+                </Button>
+              </Flex>
+              {group.links.map((link, j) => (
+                <Flex key={link.id} gap={2} alignItems={"flex-end"} wrap={"wrap"} pl={4}>
+                  <FormControl isRequired maxW={"240px"}>
+                    <FormLabel fontSize={"sm"}>リンクのテキスト</FormLabel>
+                    <Input
+                      size={"sm"}
+                      value={link.label}
+                      onChange={(e) => updateLink(group.id, link.id, { label: e.target.value })}
+                      maxLength={256}
+                    />
+                  </FormControl>
+                  <FormControl isRequired maxW={"360px"}>
+                    <FormLabel fontSize={"sm"}>URL</FormLabel>
+                    <Input
+                      size={"sm"}
+                      value={link.url}
+                      onChange={(e) => updateLink(group.id, link.id, { url: e.target.value })}
+                      maxLength={2048}
+                      placeholder="https://"
+                    />
+                  </FormControl>
+                  <Button
+                    size={"sm"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, -1) }))}
+                    isDisabled={j === 0}
+                  >
+                    上へ
+                  </Button>
+                  <Button
+                    size={"sm"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, 1) }))}
+                    isDisabled={j === group.links.length - 1}
+                  >
+                    下へ
+                  </Button>
+                  <Button
+                    size={"sm"}
+                    variant={"outline"}
+                    colorScheme={"red"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: g.links.filter((l) => l.id !== link.id) }))}
+                  >
+                    削除
+                  </Button>
+                </Flex>
+              ))}
+              <Box pl={4}>
+                <Button size={"sm"} variant={"outline"} onClick={() => updateGroup(group.id, (g) => ({ ...g, links: [...g.links, emptyLink()] }))}>
+                  リンクを追加
+                </Button>
+              </Box>
+            </Stack>
+          ))}
+          <Box>
+            <Button
+              variant={"outline"}
+              onClick={() => edit((groups) => [...groups, { id: draftId(), heading: "", links: [emptyLink()] }])}
+            >
+              見出しを追加
+            </Button>
+          </Box>
+        </Stack>
+      </Box>
+      <NoticeBox notice={notice} />
+      <Flex gap={3}>
+        <Button colorScheme={"primary"} onClick={save} isLoading={saving} isDisabled={!dirty}>
+          保存
+        </Button>
+        <Button variant={"ghost"} onClick={() => edit(() => toDraft(tenant.topLinks))} isDisabled={!dirty || saving}>
+          保存していない変更を取り消す
+        </Button>
+      </Flex>
     </Stack>
   );
 };

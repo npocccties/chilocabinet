@@ -1,5 +1,5 @@
 import { addStaff, removeStaff } from "@/lib/adminDb";
-import { checkStaffFields, isEppn } from "@/lib/adminInput";
+import { checkStaffFields, forLog, isStaffEppnToRemove } from "@/lib/adminInput";
 import { withSystemAdminApi } from "@/lib/auth";
 import { loggerInfo } from "@/lib/logger";
 import { isTenantKey } from "@/lib/tenantKey";
@@ -8,7 +8,7 @@ const NOT_FOUND = { error: { errorMessage: "テナントが見つかりません
 
 // テナントの職員（システム管理者）。同じ eppn を複数のテナントに足してよい
 // POST：職員を足す。本文 { eppn, memo }
-// DELETE：職員を消す。本文 { eppn }
+// DELETE：職員を消す。本文 { eppn }。eppn は登録されている値のまま送る（形は確かめない）
 export default withSystemAdminApi(["POST", "DELETE"], async (req, res, adminEppn) => {
   const key = typeof req.query.key === "string" ? req.query.key : "";
   // キーの形に合わないものは、DB を引かずに 404（URL の値をそのままログに出さないためでもある）
@@ -32,13 +32,13 @@ export default withSystemAdminApi(["POST", "DELETE"], async (req, res, adminEppn
     return res.status(201).json({ eppn: fields.value.eppn });
   }
 
-  const eppn = typeof req.body?.eppn === "string" ? req.body.eppn.trim() : "";
-  if (!isEppn(eppn)) {
+  const eppn: unknown = req.body?.eppn;
+  if (!isStaffEppnToRemove(eppn)) {
     return res.status(400).json({ error: { errorMessage: "消す eppn を指定してください" } });
   }
   if ((await removeStaff(key, eppn)) === "not_found") {
     return res.status(404).json({ error: { errorMessage: "このテナントの職員に、その eppn はありません" } });
   }
-  loggerInfo(`admin: remove staff key=${key} staff=${eppn} eppn=${adminEppn}`);
+  loggerInfo(`admin: remove staff key=${key} staff=${forLog(eppn)} eppn=${adminEppn}`);
   return res.status(200).json({ eppn });
 });

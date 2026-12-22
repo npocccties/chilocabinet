@@ -77,6 +77,14 @@ export const listLearners = async (tenantId: number) => {
 
 type Tx = Prisma.TransactionClient;
 
+// 完全に削除のトランザクションの打ち切りまでの時間。提出されたバッジ（画像を含む）が多いテナントでも、打ち切られないようにする。
+// nginx が応答を待つ時間（既定 60 秒）より短くする
+export const PURGE_TIMEOUT_MS = 50_000;
+
+// テナントの行をロックして書くトランザクションの打ち切りまでの時間。完全に削除の終わりを待つことがあるので、それより長くする
+// （短いと、待っている間に打ち切られて 500 になり、提出なら理由コードを返せない）
+export const TENANT_WRITE_TIMEOUT_MS = PURGE_TIMEOUT_MS + 5_000;
+
 /**
  * テナントの行を共有ロックして、使う（active）状態かを確かめる。書き込むトランザクションの最初に呼ぶ。
  * 入口で確かめてから書くまでの間に、テナントを使わないにされたり完全に削除されたりしても、消したはずのデータを残さないため。
@@ -102,7 +110,7 @@ export const replaceLearners = async (tenantId: number, rows: { userID: string; 
     await tx.users.deleteMany({ where: { tenantId } });
     await tx.users.createMany({ data: rows.map((row) => ({ tenantId, ...row, createdAt })) });
     return true;
-  });
+  }, { timeout: TENANT_WRITE_TIMEOUT_MS });
 };
 
 /** 学習者として登録されているか（提出を受け付けるかの判定） */
@@ -237,7 +245,7 @@ export const saveSubmission = async (
     }
     await tx.submittedBadges.deleteMany({ where: { tenantId, userID: data.userID, badgeClassId: data.badgeClassId } });
     return tx.submittedBadges.create({ data: { tenantId, ...data, downloadedAt: null } });
-  });
+  }, { timeout: TENANT_WRITE_TIMEOUT_MS });
 
 /** そのテナントの学習者と提出されたバッジを、全部消す */
 export const clearTenantData = async (tenantId: number) => {
@@ -255,9 +263,10 @@ export const listTopLinks = async (tenantId: number) => {
     where: { tenantId },
     select: {
       heading: true,
-      links: { select: { label: true, url: true }, orderBy: { sortOrder: "asc" } },
+      links: { select: { label: true, url: true }, orderBy: [{ sortOrder: "asc" }, { linkId: "asc" }] },
     },
-    orderBy: { sortOrder: "asc" },
+    // 並び順が同じ行（SQL で入れたものなど）でも、毎回同じ順にする
+    orderBy: [{ sortOrder: "asc" }, { groupId: "asc" }],
   });
   return groups;
 };

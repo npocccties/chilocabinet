@@ -1,5 +1,5 @@
-import { findTenantForAdmin, purgeTenant, updateTenant } from "@/lib/adminDb";
-import { checkTenantFields } from "@/lib/adminInput";
+import { CONFLICT_MESSAGE, findTenantForAdmin, purgeTenant, updateTenant } from "@/lib/adminDb";
+import { checkTenantUpdate } from "@/lib/adminInput";
 import { withSystemAdminApi } from "@/lib/auth";
 import { loggerInfo } from "@/lib/logger";
 import { isTenantKey } from "@/lib/tenantKey";
@@ -7,8 +7,9 @@ import { isTenantKey } from "@/lib/tenantKey";
 const NOT_FOUND = { error: { errorMessage: "テナントが見つかりません" } };
 
 // テナントの編集（システム管理者）。完全に削除した・存在しないキーは、どれも 404
-// GET：テナントの情報と職員の一覧
-// PUT：テナント名と学習者一覧のタイトルを変える。本文 { tenant_name, userlist_title }
+// GET：テナントの情報、職員の一覧、トップの追加項目
+// PUT：テナント名と学習者一覧のタイトルを変える。本文 { tenant_name, userlist_title, before: { tenant_name, userlist_title } }。
+//      before は変える前に画面に出ていた値。今の値と違えば、ほかの管理者が先に変えたので 409
 // DELETE：完全に削除する（使わないテナントだけ）。本文 { tenant_key } にテナントのキーを入れてもらって確かめる
 export default withSystemAdminApi(["GET", "PUT", "DELETE"], async (req, res, adminEppn) => {
   const key = typeof req.query.key === "string" ? req.query.key : "";
@@ -23,12 +24,16 @@ export default withSystemAdminApi(["GET", "PUT", "DELETE"], async (req, res, adm
   }
 
   if (req.method === "PUT") {
-    const fields = checkTenantFields(req.body);
+    const fields = checkTenantUpdate(req.body);
     if ("message" in fields) {
       return res.status(400).json({ error: { errorMessage: fields.message } });
     }
-    if (!(await updateTenant(key, fields.value))) {
+    const result = await updateTenant(key, fields.value);
+    if (result === "not_found") {
       return res.status(404).json(NOT_FOUND);
+    }
+    if (result === "conflict") {
+      return res.status(409).json({ error: { errorMessage: CONFLICT_MESSAGE } });
     }
     loggerInfo(`admin: update tenant key=${key} eppn=${adminEppn}`);
     return res.status(200).json({ key });
