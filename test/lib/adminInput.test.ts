@@ -1,4 +1,4 @@
-import { checkStaffFields, isEppn } from "@/lib/adminInput";
+import { checkStaffFields, checkTenantFields, isEppn } from "@/lib/adminInput";
 import { isNewTenantKey, isTenantKey, RESERVED_TENANT_KEYS } from "@/lib/tenantKey";
 
 describe("isEppn（職員の eppn の形）", () => {
@@ -41,5 +41,28 @@ describe("isNewTenantKey（新しいテナントのキー）", () => {
   test("形に合わないキーは通さない", () => {
     expect(isNewTenantKey("ab")).toBe(false);
     expect(isNewTenantKey("Univ-a")).toBe(false);
+  });
+});
+
+describe("checkTenantFields と checkStaffFields（名前・タイトル・メモの制御文字）", () => {
+  test.each([
+    ["テナント名の NUL", { tenant_name: "A\u0000大学" }],
+    ["テナント名の改行", { tenant_name: "A\n大学" }],
+    ["タイトルのタブ", { tenant_name: "A 大学", userlist_title: "2027\t年度" }],
+  ])("%s は断る", (_label, body) => {
+    expect(checkTenantFields(body)).toHaveProperty("message");
+  });
+
+  test("メモの NUL は断る", () => {
+    expect(checkStaffFields({ eppn: "staff1@example.org", memo: "教務\u0000課" })).toHaveProperty("message");
+  });
+
+  test("ふつうの名前・タイトル・メモは通す", () => {
+    expect(checkTenantFields({ tenant_name: "A 大学", userlist_title: "2027 年度" })).toEqual({
+      value: { name: "A 大学", userlistTitle: "2027 年度" },
+    });
+    expect(checkStaffFields({ eppn: "staff1@example.org", memo: "教務課" })).toEqual({
+      value: { eppn: "staff1@example.org", memo: "教務課" },
+    });
   });
 });

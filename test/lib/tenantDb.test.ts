@@ -27,6 +27,7 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: jest.fn(),
     },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }));
 
@@ -35,14 +36,25 @@ const mockPrisma = prisma as unknown as {
   users: Record<string, jest.Mock>;
   submittedBadges: Record<string, jest.Mock>;
   $transaction: jest.Mock;
+  $queryRaw: jest.Mock;
 };
+
+// 書き込みをトランザクションの中で行う関数のために、$transaction に関数が渡されたら、差し替えた prisma で実行する
+// （配列が渡されたら、これまでどおり操作の戻り値をそのまま返す）
+const runTransaction = async (arg: unknown) =>
+  typeof arg === "function" ? (arg as (tx: typeof mockPrisma) => unknown)(mockPrisma) : Promise.all(arg as unknown[]);
+
+// テナントの行をロックして読んだ状態（$queryRaw の SELECT … FOR SHARE）
+const tenantStatusIs = (status: string | null) =>
+  mockPrisma.$queryRaw.mockResolvedValue(status === null ? [] : [{ status }]);
+
+const sqlOf = (call = 0) => (mockPrisma.$queryRaw.mock.calls[call][0] as TemplateStringsArray).join("?");
 
 const TENANT_ID = 7;
 
 beforeEach(() => {
   jest.resetAllMocks();
-  // $transaction に渡した操作（jest.fn の戻り値）をそのまま返す
-  mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  mockPrisma.$transaction.mockImplementation(runTransaction);
 });
 
 const whereOf = (mock: jest.Mock, call = 0) => mock.mock.calls[call][0].where;
@@ -66,7 +78,9 @@ describe("テナントの条件", () => {
   });
 
   test("学習者の置き換えは、そのテナントの学習者だけを消して入れ直す", async () => {
-    await replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }]);
+    tenantStatusIs("active");
+
+    await expect(replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }])).resolves.toBe(true);
 
     expect(whereOf(mockPrisma.users.deleteMany)).toEqual({ tenantId: TENANT_ID });
     expect(mockPrisma.users.createMany.mock.calls[0][0].data).toEqual([
@@ -98,7 +112,10 @@ describe("テナントの条件", () => {
       badgeData: Buffer.from("png"),
     };
 
-    await saveSubmission(TENANT_ID, data);
+    tenantStatusIs("active");
+    mockPrisma.submittedBadges.create.mockImplementation(async ({ data: saved }) => saved);
+
+    await expect(saveSubmission(TENANT_ID, data)).resolves.toEqual({ tenantId: TENANT_ID, ...data, downloadedAt: null });
 
     expect(whereOf(mockPrisma.submittedBadges.deleteMany)).toEqual({
       tenantId: TENANT_ID,
@@ -199,5 +216,54 @@ describe("badgeKeyOf", () => {
     expect(key).toMatch(/^[0-9a-f]{16}$/);
     expect(badgeKeyOf("https://lms.example.org/badges/badgeclass.php?id=2")).toBe(key);
     expect(badgeKeyOf("https://lms.example.org/badges/badgeclass.php?id=3")).not.toBe(key);
+  });
+});
+
+describe("書き込む前のテナントの状態の確かめ（完全に削除と重なっても、消したはずのデータを残さない）", () => {
+  const data = {
+    userID: "learner1@example.org",
+    userEMail: "learner1@example.org",
+    submittedAt: new Date("2026-12-17T00:00:00Z"),
+    badgeName: "テストバッジ",
+    badgeClassId: "https://lms53.example.org/badges/badgeclass.php?id=20",
+    badgeEMail: "learner1@example.org",
+    badgeIssuerName: "テスト用の発行者",
+    badgeDescription: null,
+    badgeIssuedOn: null,
+    badgeData: Buffer.from("png"),
+  };
+
+  test("書く前に、そのテナントの行を共有ロックして状態を読む", async () => {
+    tenantStatusIs("active");
+    mockPrisma.submittedBadges.create.mockResolvedValue({});
+
+    await saveSubmission(TENANT_ID, data);
+    await replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }]);
+
+    for (const call of [0, 1]) {
+      expect(sqlOf(call)).toMatch(/FROM tenants WHERE tenant_id = \? FOR SHARE/);
+      expect(mockPrisma.$queryRaw.mock.calls[call][1]).toBe(TENANT_ID);
+    }
+    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.submittedBadges.deleteMany.mock.invocationCallOrder[0]);
+    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(mockPrisma.users.deleteMany.mock.invocationCallOrder[0]);
+  });
+
+  test.each([["使わない", "inactive"], ["完全に削除した", "deleted"], ["行がない", null]])(
+    "テナントが%s なら、提出を保存せず tenant_not_accepting を返す",
+    async (_label, status) => {
+      tenantStatusIs(status);
+
+      await expect(saveSubmission(TENANT_ID, data)).resolves.toBe("tenant_not_accepting");
+      expect(mockPrisma.submittedBadges.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([["使わない", "inactive"], ["完全に削除した", "deleted"]])("テナントが%s なら、学習者を置き換えず false を返す", async (_label, status) => {
+    tenantStatusIs(status);
+
+    await expect(replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }])).resolves.toBe(false);
+    expect(mockPrisma.users.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.users.createMany).not.toHaveBeenCalled();
   });
 });

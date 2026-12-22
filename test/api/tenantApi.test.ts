@@ -119,6 +119,7 @@ describe("withTenantApi（テナントの API の入口）", () => {
 
 describe("学習者の設定の API", () => {
   test("置き換えは、URL のテナントの学習者だけ", async () => {
+    mockDb.replaceLearners.mockResolvedValue(true);
     const res = await call(learnersHandler, {
       key: "univ-a",
       method: "PUT",
@@ -128,6 +129,19 @@ describe("学習者の設定の API", () => {
 
     expect(res.statusCode).toBe(200);
     expect(mockDb.replaceLearners).toHaveBeenCalledWith(1, [{ userID: "learner1@example.org", userName: "テスト 学習者" }]);
+  });
+
+  test("置き換えの時点でテナントが使えなくなっていたら（使わない・完全に削除）、入口で断るときと同じ 403", async () => {
+    mockDb.replaceLearners.mockResolvedValue(false);
+    const res = await call(learnersHandler, {
+      key: "univ-a",
+      method: "PUT",
+      eppn: "staff1@example.org",
+      body: { upload: [{ id: "learner1@example.org", name: "テスト 学習者" }] },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res._getJSONData()).toEqual({ error: { errorMessage: "使う権限がありません" } });
   });
 
   test.each([
