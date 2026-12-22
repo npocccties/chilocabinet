@@ -10,6 +10,7 @@ import {
   findBadgeClassIdsByKeys,
   isLearner,
   listLearners,
+  listTopLinks,
   replaceLearners,
   saveSubmission,
   summarizeBadges,
@@ -28,6 +29,7 @@ jest.mock("@/lib/prisma", () => ({
       create: jest.fn(),
       updateMany: jest.fn(),
     },
+    topLinkGroups: { findMany: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
   },
@@ -37,6 +39,7 @@ const mockPrisma = prisma as unknown as {
   staff: Record<string, jest.Mock>;
   users: Record<string, jest.Mock>;
   submittedBadges: Record<string, jest.Mock>;
+  topLinkGroups: Record<string, jest.Mock>;
   $transaction: jest.Mock;
   $queryRaw: jest.Mock;
 };
@@ -292,5 +295,23 @@ describe("書き込む前のテナントの状態の確かめ（完全に削除�
       expect(mockPrisma.$transaction.mock.calls[call][1]).toEqual({ timeout: TENANT_WRITE_TIMEOUT_MS });
     }
     expect(TENANT_WRITE_TIMEOUT_MS).toBeGreaterThan(PURGE_TIMEOUT_MS);
+  });
+});
+
+describe("トップの追加項目", () => {
+  test("そのテナントの見出しとリンクだけを、並び順（同じなら作った順）に読む", async () => {
+    const groups = [{ heading: "見出し", links: [{ label: "リンク", url: "https://links.example.org/" }] }];
+    mockPrisma.topLinkGroups.findMany.mockResolvedValue(groups);
+
+    await expect(listTopLinks(TENANT_ID)).resolves.toEqual(groups);
+
+    const query = mockPrisma.topLinkGroups.findMany.mock.calls[0][0];
+    expect(query.where).toEqual({ tenantId: TENANT_ID });
+    expect(query.orderBy).toEqual([{ sortOrder: "asc" }, { groupId: "asc" }]);
+    // 読む列は、見出しと、リンクのテキスト・URL だけ（番号などを画面に渡さない）
+    expect(query.select).toEqual({
+      heading: true,
+      links: { select: { label: true, url: true }, orderBy: [{ sortOrder: "asc" }, { linkId: "asc" }] },
+    });
   });
 });

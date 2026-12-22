@@ -388,7 +388,7 @@ export const BadgeList = () => {
         textAlign={"center"}
       >
         <Box fontWeight={"bold"} fontSize={"22px"}>
-          提出バッジ一覧
+          バッジ提出状況の確認
         </Box>
         { messageTxt == null ? (<></>) : (
           <Box m={[10,100]} fontWeight={"bold"} fontSize={"16px"}>

@@ -8,6 +8,7 @@ import exportHandler from "@/pages/api/t/[key]/v1/badges/export";
 import badgesHandler from "@/pages/api/t/[key]/v1/badges/index";
 import learnersHandler from "@/pages/api/t/[key]/v1/learners";
 import submissionHandler from "@/pages/api/t/[key]/v1/submission_badge";
+import topLinksHandler from "@/pages/api/t/[key]/v1/top-links";
 import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
 jest.mock("@/lib/logger", () => ({
@@ -283,5 +284,38 @@ describe("CSV の書き出しの API", () => {
 
     expect(res.statusCode).toBe(404);
     expect(mockDb.exportBadgeSubmitters).not.toHaveBeenCalled();
+  });
+});
+
+describe("トップの追加項目（/api/t/[key]/v1/top-links）", () => {
+  const groups = [{ heading: "見出し", links: [{ label: "リンク", url: "https://links.example.org/" }] }];
+
+  beforeEach(() => {
+    mockDb.listTopLinks.mockResolvedValue(groups);
+  });
+
+  test("そのテナントの職員に、URL のテナントの追加項目を返す", async () => {
+    const res = await call(topLinksHandler, { key: "univ-a", eppn: "staff1@example.org" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res._getJSONData()).toEqual({ groups });
+    expect(mockDb.listTopLinks).toHaveBeenCalledWith(tenantA.tenantId);
+  });
+
+  test.each([
+    ["ほかのテナントの職員", "univ-b", "staff1@example.org", 403],
+    ["職員でないシステム管理者", "univ-a", "admin1@example.org", 403],
+    ["ログインしていない人", "univ-a", undefined, 401],
+  ])("%sには返さない", async (_label, key, eppn, status) => {
+    const res = await call(topLinksHandler, { key, eppn });
+
+    expect(res.statusCode).toBe(status);
+    expect(mockDb.listTopLinks).not.toHaveBeenCalled();
+  });
+
+  test("書き込みは受けない（設定はシステム管理者の API だけ）", async () => {
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", eppn: "staff1@example.org", body: { groups: [] } });
+
+    expect(res.statusCode).toBe(405);
   });
 });

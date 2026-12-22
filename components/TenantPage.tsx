@@ -32,7 +32,7 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, is
   const routeToken = `${routeId}#${mountId}`;
 
   useEffect(() => {
-    // トップは通信しない。それ以外は、開いたときに一覧を読む
+    // トップは、操作を止めて待つ通信をしない（追加項目は、画面を使える状態のまま読む）。それ以外は、開いたときに一覧を読む
     const opensWithFetch = page !== "TopPage";
     setCurrentRoute(routeToken);
     setStatePage({
