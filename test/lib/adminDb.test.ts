@@ -7,16 +7,19 @@ import {
   listTenantsForAdmin,
   purgeTenant,
   removeStaff,
+  replaceTopLinks,
   setTenantStatus,
   updateTenant,
 } from "@/lib/adminDb";
 import prisma from "@/lib/prisma";
+import { PURGE_TIMEOUT_MS, TENANT_WRITE_TIMEOUT_MS } from "@/lib/tenantDb";
 
 // prisma を差し替え、完全に削除したテナントを扱わないことと、削除の順と条件を確かめる
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     tenants: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
+    topLinkGroups: { findMany: jest.fn(), deleteMany: jest.fn(), create: jest.fn() },
     staff: { create: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn(),
   },
@@ -24,6 +27,7 @@ jest.mock("@/lib/prisma", () => ({
 
 const mockPrisma = prisma as unknown as {
   tenants: Record<string, jest.Mock>;
+  topLinkGroups: Record<string, jest.Mock>;
   staff: Record<string, jest.Mock>;
   $transaction: jest.Mock;
 };
@@ -83,6 +87,25 @@ describe("findTenantForAdmin", () => {
   });
 });
 
+describe("findTenantForAdmin のトップの追加項目", () => {
+  test("見出しとリンクを、並び順のとおりに読んで返す", async () => {
+    const topLinkGroups = [{ heading: "単位連携", links: [{ label: "キャビネット", url: "https://cabinet.example.org/" }] }];
+    mockPrisma.tenants.findFirst.mockResolvedValue({
+      tenantKey: "univ-a",
+      tenantName: "A 大学",
+      userlistTitle: "",
+      status: "active",
+      staff: [],
+      topLinkGroups,
+    });
+
+    await expect(findTenantForAdmin("univ-a")).resolves.toMatchObject({ topLinks: topLinkGroups });
+    const select = mockPrisma.tenants.findFirst.mock.calls[0][0].select.topLinkGroups;
+    expect(select.orderBy).toEqual({ sortOrder: "asc" });
+    expect(select.select.links.orderBy).toEqual({ sortOrder: "asc" });
+  });
+});
+
 describe("createTenant", () => {
   test("使う状態で作る", async () => {
     mockPrisma.tenants.create.mockResolvedValue({});
@@ -107,15 +130,36 @@ describe("createTenant", () => {
 });
 
 describe("updateTenant と setTenantStatus", () => {
+  const input = { name: "A 大学（新）", userlistTitle: "2028 年度", before: { name: "A 大学", userlistTitle: "2027 年度" } };
+
+  test("変える前の値と今の値が同じなら変える（条件に、完全に削除していないことと、変える前の値を入れる）", async () => {
+    mockPrisma.tenants.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(updateTenant("univ-a", input)).resolves.toBe("ok");
+    expect(mockPrisma.tenants.updateMany).toHaveBeenCalledWith({
+      where: { tenantKey: "univ-a", status: NOT_DELETED, tenantName: "A 大学", userlistTitle: "2027 年度" },
+      data: { tenantName: "A 大学（新）", userlistTitle: "2028 年度" },
+    });
+  });
+
+  test("テナントはあるが今の値が違う（ほかの管理者が先に変えた）なら conflict", async () => {
+    mockPrisma.tenants.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.tenants.findFirst.mockResolvedValue({ tenantId: 7 });
+
+    await expect(updateTenant("univ-a", input)).resolves.toBe("conflict");
+    expect(mockPrisma.tenants.findFirst.mock.calls[0][0].where).toEqual({ tenantKey: "univ-a", status: NOT_DELETED });
+  });
+
   test("完全に削除したテナントは変えない", async () => {
     mockPrisma.tenants.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.tenants.findFirst.mockResolvedValue(null);
 
-    await expect(updateTenant("univ-a", { name: "A", userlistTitle: "" })).resolves.toBe(false);
+    await expect(updateTenant("univ-a", input)).resolves.toBe("not_found");
     await expect(setTenantStatus("univ-a", "active")).resolves.toBe(false);
-    for (const [args] of mockPrisma.tenants.updateMany.mock.calls) {
-      expect(args.where).toEqual({ tenantKey: "univ-a", status: NOT_DELETED });
-    }
-    expect(mockPrisma.tenants.updateMany.mock.calls[1][0].data).toEqual({ status: "active" });
+    expect(mockPrisma.tenants.updateMany.mock.calls[1][0]).toEqual({
+      where: { tenantKey: "univ-a", status: NOT_DELETED },
+      data: { status: "active" },
+    });
   });
 });
 
@@ -141,9 +185,20 @@ describe("purgeTenant", () => {
 
     await expect(purgeTenant("univ-a")).resolves.toBe("purged");
     expect(tx.tenants.updateMany).toHaveBeenCalledWith({ where: { tenantId: 7, status: "inactive" }, data: { status: "deleted" } });
+    const markedAt = tx.tenants.updateMany.mock.invocationCallOrder[0];
     for (const deleteMany of deletes()) {
       expect(deleteMany).toHaveBeenCalledWith({ where: { tenantId: 7 } });
+      // deleted にしたあとで消す
+      expect(deleteMany.mock.invocationCallOrder[0]).toBeGreaterThan(markedAt);
     }
+  });
+
+  test("トランザクションの打ち切りまでの時間を、既定（5 秒）より長くする（提出されたバッジの多いテナントでも打ち切られない）", async () => {
+    tx.tenants.findUnique.mockResolvedValue({ tenantId: 7, status: "inactive" });
+    tx.tenants.updateMany.mockResolvedValue({ count: 1 });
+
+    await purgeTenant("univ-a");
+    expect(mockPrisma.$transaction.mock.calls[0][1]).toEqual({ timeout: PURGE_TIMEOUT_MS });
   });
 
   test("使うテナントは消さない（状態を条件にして deleted にするので、調べたあとに戻されても消さない）", async () => {
@@ -231,5 +286,100 @@ describe("addStaff と removeStaff", () => {
     mockPrisma.staff.deleteMany.mockResolvedValue({ count: 0 });
 
     await expect(removeStaff("univ-a", "none@example.org")).resolves.toBe("not_found");
+  });
+});
+
+describe("replaceTopLinks", () => {
+  // トランザクションの中の問い合わせ（トランザクションの外の prisma とは別にする）
+  const tx = {
+    $queryRaw: jest.fn(),
+    topLinkGroups: { findMany: jest.fn(), deleteMany: jest.fn(), create: jest.fn() },
+  };
+  const current = [{ heading: "単位連携", links: [{ label: "キャビネット", url: "https://cabinet.example.org/" }] }];
+  const groups = [
+    { heading: "お知らせ", links: [{ label: "学内ポータル", url: "https://portal.example.org/" }] },
+    {
+      heading: "単位連携",
+      links: [
+        { label: "キャビネット", url: "https://cabinet.example.org/" },
+        { label: "手引き", url: "http://guide.example.org/a?b=c" },
+      ],
+    },
+  ];
+
+  beforeEach(() => {
+    mockPrisma.$transaction.mockImplementation(async (fn: (t: typeof tx) => unknown) => fn(tx));
+    tx.$queryRaw.mockResolvedValue([{ tenant_id: 7 }]);
+    tx.topLinkGroups.findMany.mockResolvedValue(current);
+  });
+
+  test("テナントの行を排他ロックしてから、完全に削除していないテナントを探す", async () => {
+    await replaceTopLinks("univ-a", { groups, before: current });
+    const sql = (tx.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join("?");
+    expect(sql).toMatch(/FROM tenants WHERE tenant_key = \? AND status IN \('active', 'inactive'\) FOR UPDATE/);
+    expect(tx.$queryRaw.mock.calls[0][1]).toBe("univ-a");
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.topLinkGroups.findMany.mock.invocationCallOrder[0]);
+  });
+
+  test("今の追加項目が変える前と同じなら、全部消して、送られた並びの順に入れ直す", async () => {
+    await expect(replaceTopLinks("univ-a", { groups, before: current })).resolves.toBe("ok");
+    expect(tx.topLinkGroups.findMany.mock.calls[0][0].where).toEqual({ tenantId: 7 });
+    expect(tx.topLinkGroups.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 7 } });
+    expect(tx.topLinkGroups.create.mock.calls.map(([args]) => args.data)).toEqual([
+      {
+        tenantId: 7,
+        heading: "お知らせ",
+        sortOrder: 0,
+        links: { create: [{ label: "学内ポータル", url: "https://portal.example.org/", sortOrder: 0 }] },
+      },
+      {
+        tenantId: 7,
+        heading: "単位連携",
+        sortOrder: 1,
+        links: {
+          create: [
+            { label: "キャビネット", url: "https://cabinet.example.org/", sortOrder: 0 },
+            { label: "手引き", url: "http://guide.example.org/a?b=c", sortOrder: 1 },
+          ],
+        },
+      },
+    ]);
+    expect(tx.topLinkGroups.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.topLinkGroups.create.mock.invocationCallOrder[0],
+    );
+    // 書き込みは、どれもトランザクションの中
+    expect(mockPrisma.topLinkGroups.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.topLinkGroups.create).not.toHaveBeenCalled();
+  });
+
+  test("空の並びを送ると、全部消す", async () => {
+    await expect(replaceTopLinks("univ-a", { groups: [], before: current })).resolves.toBe("ok");
+    expect(tx.topLinkGroups.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 7 } });
+    expect(tx.topLinkGroups.create).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["見出しが違う", [{ heading: "単位", links: current[0].links }]],
+    ["リンクの順や数が違う", [{ heading: "単位連携", links: [] }]],
+    ["見出しの数が違う", []],
+  ])("今の追加項目が変える前と違う（%s）なら conflict で、書かない", async (_label, before) => {
+    await expect(replaceTopLinks("univ-a", { groups, before })).resolves.toBe("conflict");
+    expect(tx.topLinkGroups.deleteMany).not.toHaveBeenCalled();
+    expect(tx.topLinkGroups.create).not.toHaveBeenCalled();
+  });
+
+  test("完全に削除した・存在しないテナントは not_found で、書かない", async () => {
+    tx.$queryRaw.mockResolvedValue([]);
+
+    await expect(replaceTopLinks("univ-a", { groups, before: current })).resolves.toBe("not_found");
+    expect(tx.topLinkGroups.findMany).not.toHaveBeenCalled();
+    expect(tx.topLinkGroups.deleteMany).not.toHaveBeenCalled();
+    expect(tx.topLinkGroups.create).not.toHaveBeenCalled();
+  });
+
+  test("トランザクションの打ち切りまでの時間を、完全に削除の終わりを待てる長さにする", async () => {
+    await replaceTopLinks("univ-a", { groups, before: current });
+    expect(mockPrisma.$transaction.mock.calls[0][1]).toEqual({ timeout: TENANT_WRITE_TIMEOUT_MS });
+    expect(TENANT_WRITE_TIMEOUT_MS).toBeGreaterThan(PURGE_TIMEOUT_MS);
   });
 });

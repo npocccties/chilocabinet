@@ -1,4 +1,11 @@
-import { checkStaffFields, checkTenantFields, isEppn } from "@/lib/adminInput";
+import {
+  checkStaffFields,
+  checkTenantFields,
+  checkTenantUpdate,
+  checkTopLinkGroups,
+  isEppn,
+  isStaffEppnToRemove,
+} from "@/lib/adminInput";
 import { isNewTenantKey, isTenantKey, RESERVED_TENANT_KEYS } from "@/lib/tenantKey";
 
 describe("isEppn（職員の eppn の形）", () => {
@@ -64,5 +71,122 @@ describe("checkTenantFields と checkStaffFields（名前・タイトル・メ�
     expect(checkStaffFields({ eppn: "staff1@example.org", memo: "教務課" })).toEqual({
       value: { eppn: "staff1@example.org", memo: "教務課" },
     });
+  });
+});
+
+describe("見えない文字（名前・タイトル・メモ）", () => {
+  test.each([
+    ["ゼロ幅の空白だけのテナント名", { tenant_name: "\u200b" }],
+    ["向きを変える記号を含むテナント名", { tenant_name: "A\u202e大学" }],
+    ["行の区切りを含むタイトル", { tenant_name: "A 大学", userlist_title: "2027\u2028年度" }],
+  ])("%s は断る", (_label, body) => {
+    expect(checkTenantFields(body)).toHaveProperty("message");
+  });
+
+  test("空白だけのテナント名は、空として断る", () => {
+    expect(checkTenantFields({ tenant_name: "\u3000 " })).toEqual({ message: "テナント名を入力してください" });
+  });
+
+  test("メモのゼロ幅の空白は断る", () => {
+    expect(checkStaffFields({ eppn: "staff1@example.org", memo: "教務\u200b課" })).toHaveProperty("message");
+  });
+});
+
+describe("checkTenantFields の学習者一覧のタイトル", () => {
+  test("送らなければ空（テナントを作るとき）", () => {
+    expect(checkTenantFields({ tenant_name: "A 大学" })).toEqual({ value: { name: "A 大学", userlistTitle: "" } });
+  });
+
+  test("文字でなければ断る", () => {
+    expect(checkTenantFields({ tenant_name: "A 大学", userlist_title: 2027 })).toHaveProperty("message");
+  });
+});
+
+describe("checkTenantUpdate（テナント名と学習者一覧のタイトルの変更）", () => {
+  const before = { tenant_name: "A 大学", userlist_title: "2027 年度" };
+
+  test("前後の空白を除いた新しい値と、変える前の値（そのまま）を返す", () => {
+    expect(checkTenantUpdate({ tenant_name: " A 大学（新） ", userlist_title: "", before })).toEqual({
+      value: { name: "A 大学（新）", userlistTitle: "", before: { name: "A 大学", userlistTitle: "2027 年度" } },
+    });
+  });
+
+  test.each([
+    ["タイトルがない", { tenant_name: "A 大学", before }],
+    ["テナント名がない", { userlist_title: "", before }],
+    ["変える前の値がない", { tenant_name: "A 大学", userlist_title: "" }],
+    ["変える前のタイトルがない", { tenant_name: "A 大学", userlist_title: "", before: { tenant_name: "A 大学" } }],
+    ["新しいテナント名に見えない文字", { tenant_name: "\u200b", userlist_title: "", before }],
+  ])("%s なら断る", (_label, body) => {
+    expect(checkTenantUpdate(body)).toHaveProperty("message");
+  });
+});
+
+describe("isStaffEppnToRemove（職員から外す eppn）", () => {
+  test("形の確かめに合わない値も、そのまま通す", () => {
+    expect(isStaffEppnToRemove("old staff")).toBe(true);
+    expect(isStaffEppnToRemove(" staff1@example.org")).toBe(true);
+  });
+
+  test.each([
+    ["空", ""],
+    ["文字でない", null],
+    ["257 文字", "a".repeat(257)],
+    ["改行", "staff1@example.org\nforged"],
+    ["向きを変える記号", "staff\u202e@example.org"],
+  ])("%s は通さない", (_label, value) => {
+    expect(isStaffEppnToRemove(value)).toBe(false);
+  });
+});
+
+describe("checkTopLinkGroups（トップの追加項目）", () => {
+  const link = { label: "キャビネット", url: "https://cabinet.example.org/" };
+
+  test("前後の空白を除き、並びの順のまま返す（余分な項目は落とす）", () => {
+    expect(
+      checkTopLinkGroups([
+        { heading: " 単位連携 ", links: [{ ...link, url: " https://cabinet.example.org/ ", extra: 1 }], sortOrder: 9 },
+        { heading: "お知らせ", links: [{ label: "ポータル", url: "HTTP://portal.example.org/a?b=c#d" }] },
+      ]),
+    ).toEqual({
+      value: [
+        { heading: "単位連携", links: [link] },
+        { heading: "お知らせ", links: [{ label: "ポータル", url: "HTTP://portal.example.org/a?b=c#d" }] },
+      ],
+    });
+  });
+
+  test("空の並びは通す", () => {
+    expect(checkTopLinkGroups([])).toEqual({ value: [] });
+  });
+
+  test.each([
+    ["並びでない", { heading: "a" }],
+    ["見出しが空", [{ heading: " ", links: [link] }]],
+    ["見出しに見えない文字", [{ heading: "単位\u200b", links: [link] }]],
+    ["見出しが 257 文字", [{ heading: "a".repeat(257), links: [link] }]],
+    ["リンクがない", [{ heading: "単位連携", links: [] }]],
+    ["リンクのテキストが空", [{ heading: "単位連携", links: [{ ...link, label: "" }] }]],
+    ["リンクのテキストに改行", [{ heading: "単位連携", links: [{ ...link, label: "a\nb" }] }]],
+    ["URL が javascript:", [{ heading: "単位連携", links: [{ ...link, url: "javascript:alert(1)" }] }]],
+    ["URL が data:", [{ heading: "単位連携", links: [{ ...link, url: "data:text/html,x" }] }]],
+    ["URL が相対", [{ heading: "単位連携", links: [{ ...link, url: "/t/univ-a" }] }]],
+    ["URL にホストがない", [{ heading: "単位連携", links: [{ ...link, url: "https://" }] }]],
+    ["URL に空白", [{ heading: "単位連携", links: [{ ...link, url: "https://cabinet.example.org/a b" }] }]],
+    ["URL が 2049 文字", [{ heading: "単位連携", links: [{ ...link, url: `https://cabinet.example.org/${"a".repeat(2021)}` }] }]],
+    ["見出しが 21 個", Array.from({ length: 21 }, () => ({ heading: "a", links: [link] }))],
+    ["リンクが 21 個", [{ heading: "単位連携", links: Array.from({ length: 21 }, () => link) }]],
+  ])("%s なら断る", (_label, value) => {
+    expect(checkTopLinkGroups(value)).toHaveProperty("message");
+  });
+
+  test("見出し 20 個、リンク 20 個、URL 2048 文字までは通す", () => {
+    const longUrl = `https://cabinet.example.org/${"a".repeat(2020)}`;
+    expect(longUrl).toHaveLength(2048);
+    const groups = Array.from({ length: 20 }, () => ({
+      heading: "a",
+      links: Array.from({ length: 20 }, () => ({ label: "b", url: longUrl })),
+    }));
+    expect(checkTopLinkGroups(groups)).toHaveProperty("value");
   });
 });

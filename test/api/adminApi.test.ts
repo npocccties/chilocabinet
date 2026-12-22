@@ -6,6 +6,7 @@ import { loggerInfo } from "@/lib/logger";
 import tenantHandler from "@/pages/api/admin/tenants/[key]/index";
 import staffHandler from "@/pages/api/admin/tenants/[key]/staff";
 import statusHandler from "@/pages/api/admin/tenants/[key]/status";
+import topLinksHandler from "@/pages/api/admin/tenants/[key]/top-links";
 import tenantsHandler from "@/pages/api/admin/tenants/index";
 import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
@@ -16,7 +17,10 @@ jest.mock("@/lib/logger", () => ({
   loggerDebug: jest.fn(),
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/adminDb");
+jest.mock("@/lib/adminDb", () => ({
+  ...jest.createMockFromModule<typeof import("@/lib/adminDb")>("@/lib/adminDb"),
+  CONFLICT_MESSAGE: jest.requireActual("@/lib/adminDb").CONFLICT_MESSAGE,
+}));
 // admin1 はシステム管理者だけ、staff1 は職員だけ（システム管理者ではない）
 jest.mock("@/lib/tenantDb", () => ({
   findActiveTenantsOfStaff: jest.fn(async (eppn: string) =>
@@ -172,7 +176,9 @@ describe("テナントの編集（/api/admin/tenants/[key]）", () => {
     userlistTitle: "",
     status: "active",
     staff: [{ eppn: "staff1@example.org", memo: "教務課" }],
+    topLinks: [{ heading: "単位連携", links: [{ label: "キャビネット", url: "https://cabinet.example.org/" }] }],
   };
+  const before = { tenant_name: "A 大学", userlist_title: "" };
 
   test("GET で、テナントの情報と職員を返す", async () => {
     mockDb.findTenantForAdmin.mockResolvedValue(detail);
@@ -193,11 +199,19 @@ describe("テナントの編集（/api/admin/tenants/[key]）", () => {
     expect(mockDb.findTenantForAdmin).not.toHaveBeenCalled();
   });
 
-  test("PUT で、テナント名と学習者一覧のタイトルを変える", async () => {
-    mockDb.updateTenant.mockResolvedValue(true);
-    const res = await call(tenantHandler, { key: "univ-a", method: "PUT", body: { tenant_name: "A 大学（新）", userlist_title: "" } });
+  test("PUT で、テナント名と学習者一覧のタイトルを変える（変える前の値も渡す）", async () => {
+    mockDb.updateTenant.mockResolvedValue("ok");
+    const res = await call(tenantHandler, {
+      key: "univ-a",
+      method: "PUT",
+      body: { tenant_name: "A 大学（新）", userlist_title: "", before },
+    });
     expect(res.statusCode).toBe(200);
-    expect(mockDb.updateTenant).toHaveBeenCalledWith("univ-a", { name: "A 大学（新）", userlistTitle: "" });
+    expect(mockDb.updateTenant).toHaveBeenCalledWith("univ-a", {
+      name: "A 大学（新）",
+      userlistTitle: "",
+      before: { name: "A 大学", userlistTitle: "" },
+    });
     expect(loggerInfo).toHaveBeenCalledWith(`admin: update tenant key=univ-a eppn=${ADMIN}`);
   });
 
@@ -208,9 +222,29 @@ describe("テナントの編集（/api/admin/tenants/[key]）", () => {
   });
 
   test("PUT で、完全に削除した・存在しないキーは 404", async () => {
-    mockDb.updateTenant.mockResolvedValue(false);
-    const res = await call(tenantHandler, { key: "univ-z", method: "PUT", body: { tenant_name: "Z" } });
+    mockDb.updateTenant.mockResolvedValue("not_found");
+    const res = await call(tenantHandler, { key: "univ-z", method: "PUT", body: { tenant_name: "Z", userlist_title: "", before } });
     expect(res.statusCode).toBe(404);
+  });
+
+  test("PUT で、ほかの管理者が先に変えていたら 409 で、ログに残さない", async () => {
+    mockDb.updateTenant.mockResolvedValue("conflict");
+    const res = await call(tenantHandler, { key: "univ-a", method: "PUT", body: { tenant_name: "A", userlist_title: "", before } });
+    expect(res.statusCode).toBe(409);
+    expect(res._getJSONData().error.errorMessage).toBe(adminDb.CONFLICT_MESSAGE);
+    expect(loggerInfo).not.toHaveBeenCalledWith(expect.stringContaining("admin: update tenant"));
+  });
+
+  test.each([
+    ["学習者一覧のタイトルを送らない", { tenant_name: "A 大学", before }],
+    ["学習者一覧のタイトルが文字でない", { tenant_name: "A 大学", userlist_title: 1, before }],
+    ["変える前の値を送らない", { tenant_name: "A 大学", userlist_title: "" }],
+    ["変える前の値が欠けている", { tenant_name: "A 大学", userlist_title: "", before: { tenant_name: "A 大学" } }],
+    ["テナント名が空", { tenant_name: " ", userlist_title: "", before }],
+  ])("PUT で、%s なら 400 で、変えない", async (_label, body) => {
+    const res = await call(tenantHandler, { key: "univ-a", method: "PUT", body });
+    expect(res.statusCode).toBe(400);
+    expect(mockDb.updateTenant).not.toHaveBeenCalled();
   });
 
   test("DELETE で、確かめのキーが合えば完全に削除し、ログに残す", async () => {
@@ -308,9 +342,102 @@ describe("職員（/api/admin/tenants/[key]/staff）", () => {
     expect(res.statusCode).toBe(404);
   });
 
+  test("DELETE で、今の形の確かめに合わない eppn（SQL で入れたもの）も、そのままの値で消せる", async () => {
+    mockDb.removeStaff.mockResolvedValue("ok");
+    const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn: " old staff " } });
+    expect(res.statusCode).toBe(200);
+    expect(mockDb.removeStaff).toHaveBeenCalledWith("univ-a", " old staff ");
+  });
+
+  test.each([
+    ["空", ""],
+    ["文字でない", 1],
+    ["257 文字", "a".repeat(257)],
+    ["見えない書式の文字", "staff\u202e@example.org"],
+  ])("DELETE で、eppn が%s なら 400", async (_label, eppn) => {
+    const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn } });
+    expect(res.statusCode).toBe(400);
+    expect(mockDb.removeStaff).not.toHaveBeenCalled();
+  });
+
   test("DELETE で、eppn の形に合わないものは 400（ログに出さない）", async () => {
     const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn: "x\ny" } });
     expect(res.statusCode).toBe(400);
     expect(mockDb.removeStaff).not.toHaveBeenCalled();
+  });
+});
+
+describe("トップの追加項目（/api/admin/tenants/[key]/top-links）", () => {
+  const groups = [
+    { heading: " 単位連携 ", links: [{ label: "キャビネット", url: " https://cabinet.example.org/ " }] },
+    { heading: "お知らせ", links: [{ label: "学内ポータル", url: "http://portal.example.org/news?id=1" }] },
+  ];
+  const before = [{ heading: "単位連携", links: [] }];
+
+  test("PUT で、前後の空白を除いた並びに置き換え、ログに残す", async () => {
+    mockDb.replaceTopLinks.mockResolvedValue("ok");
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", body: { groups, before } });
+    expect(res.statusCode).toBe(200);
+    expect(mockDb.replaceTopLinks).toHaveBeenCalledWith("univ-a", {
+      groups: [
+        { heading: "単位連携", links: [{ label: "キャビネット", url: "https://cabinet.example.org/" }] },
+        { heading: "お知らせ", links: [{ label: "学内ポータル", url: "http://portal.example.org/news?id=1" }] },
+      ],
+      before,
+    });
+    expect(loggerInfo).toHaveBeenCalledWith(`admin: replace top links key=univ-a groups=2 links=2 eppn=${ADMIN}`);
+  });
+
+  test("PUT で、空の並びも受ける（全部消す）", async () => {
+    mockDb.replaceTopLinks.mockResolvedValue("ok");
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", body: { groups: [], before } });
+    expect(res.statusCode).toBe(200);
+  });
+
+  test("PUT で、ほかの管理者が先に変えていたら 409 で、ログに残さない", async () => {
+    mockDb.replaceTopLinks.mockResolvedValue("conflict");
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", body: { groups, before } });
+    expect(res.statusCode).toBe(409);
+    expect(loggerInfo).not.toHaveBeenCalledWith(expect.stringContaining("admin: replace top links"));
+  });
+
+  test("PUT で、完全に削除した・存在しないキーは 404", async () => {
+    mockDb.replaceTopLinks.mockResolvedValue("not_found");
+    const res = await call(topLinksHandler, { key: "univ-z", method: "PUT", body: { groups, before } });
+    expect(res.statusCode).toBe(404);
+  });
+
+  test.each([
+    ["並びがない", { before }],
+    ["URL が javascript:", { groups: [{ heading: "a", links: [{ label: "b", url: "javascript:alert(1)" }] }], before }],
+    ["変える前の並びがない", { groups }],
+  ])("PUT で、%s なら 400 で、置き換えない", async (_label, body) => {
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", body });
+    expect(res.statusCode).toBe(400);
+    expect(mockDb.replaceTopLinks).not.toHaveBeenCalled();
+  });
+
+  test("形に合わないキーは、DB を引かずに 404", async () => {
+    const res = await call(topLinksHandler, { key: "Bad\nKey", method: "PUT", body: { groups, before } });
+    expect(res.statusCode).toBe(404);
+    expect(mockDb.replaceTopLinks).not.toHaveBeenCalled();
+  });
+
+  test("職員でも、システム管理者でなければ 403", async () => {
+    const res = await call(topLinksHandler, { key: "univ-a", method: "PUT", eppn: "staff1@example.org", body: { groups, before } });
+    expect(res.statusCode).toBe(403);
+    expect(mockDb.replaceTopLinks).not.toHaveBeenCalled();
+  });
+
+  test("JSON でない送信は 415、PUT でなければ 405", async () => {
+    const form = await call(topLinksHandler, {
+      key: "univ-a",
+      method: "PUT",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(form.statusCode).toBe(415);
+    const get = await call(topLinksHandler, { key: "univ-a" });
+    expect(get.statusCode).toBe(405);
+    expect(mockDb.replaceTopLinks).not.toHaveBeenCalled();
   });
 });

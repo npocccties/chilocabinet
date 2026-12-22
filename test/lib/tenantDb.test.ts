@@ -1,5 +1,7 @@
 import prisma from "@/lib/prisma";
 import {
+  PURGE_TIMEOUT_MS,
+  TENANT_WRITE_TIMEOUT_MS,
   badgeKeyOf,
   clearTenantData,
   exportBadgeSubmitters,
@@ -39,16 +41,23 @@ const mockPrisma = prisma as unknown as {
   $queryRaw: jest.Mock;
 };
 
-// 書き込みをトランザクションの中で行う関数のために、$transaction に関数が渡されたら、差し替えた prisma で実行する
+// トランザクションの中の問い合わせ。トランザクションの外の prisma とは別のモックにして、
+// ロックや書き込みがトランザクションの外に出たら分かるようにする
+const tx = {
+  users: { deleteMany: jest.fn(), createMany: jest.fn() },
+  submittedBadges: { deleteMany: jest.fn(), create: jest.fn() },
+  $queryRaw: jest.fn(),
+};
+
+// 書き込みをトランザクションの中で行う関数のために、$transaction に関数が渡されたら、トランザクションの中のモックで実行する
 // （配列が渡されたら、これまでどおり操作の戻り値をそのまま返す）
 const runTransaction = async (arg: unknown) =>
-  typeof arg === "function" ? (arg as (tx: typeof mockPrisma) => unknown)(mockPrisma) : Promise.all(arg as unknown[]);
+  typeof arg === "function" ? (arg as (t: typeof tx) => unknown)(tx) : Promise.all(arg as unknown[]);
 
-// テナントの行をロックして読んだ状態（$queryRaw の SELECT … FOR SHARE）
-const tenantStatusIs = (status: string | null) =>
-  mockPrisma.$queryRaw.mockResolvedValue(status === null ? [] : [{ status }]);
+// テナントの行をロックして読んだ状態（トランザクションの中の $queryRaw の SELECT … FOR SHARE）
+const tenantStatusIs = (status: string | null) => tx.$queryRaw.mockResolvedValue(status === null ? [] : [{ status }]);
 
-const sqlOf = (call = 0) => (mockPrisma.$queryRaw.mock.calls[call][0] as TemplateStringsArray).join("?");
+const sqlOf = (call = 0) => (tx.$queryRaw.mock.calls[call][0] as TemplateStringsArray).join("?");
 
 const TENANT_ID = 7;
 
@@ -82,8 +91,8 @@ describe("テナントの条件", () => {
 
     await expect(replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }])).resolves.toBe(true);
 
-    expect(whereOf(mockPrisma.users.deleteMany)).toEqual({ tenantId: TENANT_ID });
-    expect(mockPrisma.users.createMany.mock.calls[0][0].data).toEqual([
+    expect(whereOf(tx.users.deleteMany)).toEqual({ tenantId: TENANT_ID });
+    expect(tx.users.createMany.mock.calls[0][0].data).toEqual([
       expect.objectContaining({ tenantId: TENANT_ID, userID: "learner1@example.org", userName: "テスト 学習者" }),
     ]);
   });
@@ -113,16 +122,16 @@ describe("テナントの条件", () => {
     };
 
     tenantStatusIs("active");
-    mockPrisma.submittedBadges.create.mockImplementation(async ({ data: saved }) => saved);
+    tx.submittedBadges.create.mockImplementation(async ({ data: saved }) => saved);
 
     await expect(saveSubmission(TENANT_ID, data)).resolves.toEqual({ tenantId: TENANT_ID, ...data, downloadedAt: null });
 
-    expect(whereOf(mockPrisma.submittedBadges.deleteMany)).toEqual({
+    expect(whereOf(tx.submittedBadges.deleteMany)).toEqual({
       tenantId: TENANT_ID,
       userID: data.userID,
       badgeClassId: data.badgeClassId,
     });
-    expect(mockPrisma.submittedBadges.create.mock.calls[0][0].data).toEqual({ tenantId: TENANT_ID, ...data, downloadedAt: null });
+    expect(tx.submittedBadges.create.mock.calls[0][0].data).toEqual({ tenantId: TENANT_ID, ...data, downloadedAt: null });
   });
 
   test("集計は、そのテナントの中だけで数え、学習者として登録された提出者の数と短い名前を付ける", async () => {
@@ -235,17 +244,17 @@ describe("書き込む前のテナントの状態の確かめ（完全に削除�
 
   test("書く前に、そのテナントの行を共有ロックして状態を読む", async () => {
     tenantStatusIs("active");
-    mockPrisma.submittedBadges.create.mockResolvedValue({});
+    tx.submittedBadges.create.mockResolvedValue({});
 
     await saveSubmission(TENANT_ID, data);
     await replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }]);
 
     for (const call of [0, 1]) {
       expect(sqlOf(call)).toMatch(/FROM tenants WHERE tenant_id = \? FOR SHARE/);
-      expect(mockPrisma.$queryRaw.mock.calls[call][1]).toBe(TENANT_ID);
+      expect(tx.$queryRaw.mock.calls[call][1]).toBe(TENANT_ID);
     }
-    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.submittedBadges.deleteMany.mock.invocationCallOrder[0]);
-    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(mockPrisma.users.deleteMany.mock.invocationCallOrder[0]);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.submittedBadges.deleteMany.mock.invocationCallOrder[0]);
+    expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(tx.users.deleteMany.mock.invocationCallOrder[0]);
   });
 
   test.each([["使わない", "inactive"], ["完全に削除した", "deleted"], ["行がない", null]])(
@@ -254,8 +263,8 @@ describe("書き込む前のテナントの状態の確かめ（完全に削除�
       tenantStatusIs(status);
 
       await expect(saveSubmission(TENANT_ID, data)).resolves.toBe("tenant_not_accepting");
-      expect(mockPrisma.submittedBadges.deleteMany).not.toHaveBeenCalled();
-      expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
+      expect(tx.submittedBadges.deleteMany).not.toHaveBeenCalled();
+      expect(tx.submittedBadges.create).not.toHaveBeenCalled();
     },
   );
 
@@ -263,7 +272,25 @@ describe("書き込む前のテナントの状態の確かめ（完全に削除�
     tenantStatusIs(status);
 
     await expect(replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }])).resolves.toBe(false);
+    expect(tx.users.deleteMany).not.toHaveBeenCalled();
+    expect(tx.users.createMany).not.toHaveBeenCalled();
+  });
+
+  test("ロックも書き込みも、トランザクションの中で行い、打ち切りまでの時間を完全に削除の終わりを待てる長さにする", async () => {
+    tenantStatusIs("active");
+    tx.submittedBadges.create.mockResolvedValue({});
+
+    await saveSubmission(TENANT_ID, data);
+    await replaceLearners(TENANT_ID, [{ userID: "learner1@example.org", userName: "テスト 学習者" }]);
+
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    expect(mockPrisma.submittedBadges.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
     expect(mockPrisma.users.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.users.createMany).not.toHaveBeenCalled();
+    for (const call of [0, 1]) {
+      expect(mockPrisma.$transaction.mock.calls[call][1]).toEqual({ timeout: TENANT_WRITE_TIMEOUT_MS });
+    }
+    expect(TENANT_WRITE_TIMEOUT_MS).toBeGreaterThan(PURGE_TIMEOUT_MS);
   });
 });
