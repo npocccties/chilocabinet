@@ -308,6 +308,10 @@ describe("トップの追加項目", () => {
     const query = mockPrisma.topLinkGroups.findMany.mock.calls[0][0];
     expect(query.where).toEqual({ tenantId: TENANT_ID });
     expect(query.orderBy).toEqual([{ sortOrder: "asc" }, { groupId: "asc" }]);
-    expect(query.select.links.orderBy).toEqual([{ sortOrder: "asc" }, { linkId: "asc" }]);
+    // 読む列は、見出しと、リンクのテキスト・URL だけ（番号などを画面に渡さない）
+    expect(query.select).toEqual({
+      heading: true,
+      links: { select: { label: true, url: true }, orderBy: [{ sortOrder: "asc" }, { linkId: "asc" }] },
+    });
   });
 });
