@@ -37,6 +37,8 @@ export type TenantPageProps = {
   tenant: PageTenant;
   // 職員として見られるテナントの数（2 つ以上なら、上部のバーに「テナントを切り替える」を出す）
   tenantCount: number;
+  // システム管理者なら、上部のバーにシステム管理者の画面へのリンクを出す
+  isSystemAdmin: boolean;
 };
 
 /**
@@ -63,6 +65,7 @@ export const requireTenantPage = async (
       loginUser: { displayName: user.displayName },
       tenant: { key: tenant.tenantKey, name: tenant.tenantName, userlistTitle: tenant.userlistTitle },
       tenantCount: access.tenants.length,
+      isSystemAdmin: access.isSystemAdmin,
     },
   };
 };
@@ -70,6 +73,7 @@ export const requireTenantPage = async (
 export type SelectTenantPageProps = {
   loginUser: PageLoginUser;
   tenants: { key: string; name: string }[];
+  isSystemAdmin: boolean;
 };
 
 /**
@@ -100,6 +104,7 @@ export const selectTenantPage = async (
     props: {
       loginUser: { displayName: user.displayName },
       tenants: access.tenants.map((tenant) => ({ key: tenant.tenantKey, name: tenant.tenantName })),
+      isSystemAdmin: access.isSystemAdmin,
     },
   };
 };
@@ -139,6 +144,78 @@ export const withTenantApi =
       return res.status(500).json({ error: { errorMessage: "サーバーで問題が起きました" } });
     }
   };
+
+export type AdminPageProps = {
+  loginUser: PageLoginUser;
+  // 職員としても見られるテナントがあれば、上部のバーに職員の画面へのリンクを出す
+  hasStaffTenants: boolean;
+};
+
+/**
+ * システム管理者の画面（/admin/…）の getServerSideProps で使う。システム管理者だけが開ける。
+ * 未ログインならログインへ、システム管理者でなければ「使う権限がない」画面へ送る。
+ */
+export const requireSystemAdminPage = async (
+  context: GetServerSidePropsContext,
+): Promise<GetServerSidePropsResult<AdminPageProps>> => {
+  const user = await getLoginUser(context.req);
+  if (!user) {
+    return { redirect: { destination: loginRedirectUrl(), permanent: false } };
+  }
+  const access = await getAccess(user.eppn);
+  if (!access.isSystemAdmin) {
+    loggerWarn(`access denied: page ${pathOf(context.resolvedUrl)} eppn=${user.eppn}`);
+    return { redirect: { destination: "/forbidden", permanent: false } };
+  }
+  loggerInfo(`access: page ${pathOf(context.resolvedUrl)} admin eppn=${user.eppn}`);
+  return {
+    props: {
+      loginUser: { displayName: user.displayName },
+      hasStaffTenants: access.tenants.length > 0,
+    },
+  };
+};
+
+export type SystemAdminApiHandler = (req: NextApiRequest, res: NextApiResponse, adminEppn: string) => unknown | Promise<unknown>;
+
+/**
+ * システム管理者の画面の API（/api/admin/…）の入口。システム管理者だけが呼べる。
+ * - 未ログインは 401、システム管理者でなければ 403、想定外のメソッドは 405
+ * - GET 以外は、Content-Type が application/json の送信だけを受ける（415）。ほかのサイトのフォームから、管理の操作を送らせないため
+ * 誰が（eppn）どの API を呼んだかをログに残す。何を変えたかは、各 API でログに残す。
+ */
+export const withSystemAdminApi =
+  (methods: string[], handler: SystemAdminApiHandler): NextApiHandler =>
+  async (req, res) => {
+    const user = await getLoginUser(req);
+    if (!user) {
+      return res.status(401).json({ error: { errorMessage: "ログインしていません" } });
+    }
+    const access = await getAccess(user.eppn);
+    if (!access.isSystemAdmin) {
+      loggerWarn(`access denied: api ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`);
+      return res.status(403).json({ error: { errorMessage: "使う権限がありません" } });
+    }
+    if (!methods.includes(req.method ?? "")) {
+      res.setHeader("Allow", methods.join(", "));
+      return res.status(405).json({ error: { errorMessage: "使えないメソッドです" } });
+    }
+    if (req.method !== "GET" && !isJsonRequest(req)) {
+      return res.status(415).json({ error: { errorMessage: "Content-Type は application/json にしてください" } });
+    }
+    loggerInfo(`access: api ${apiPathOf(req)} ${req.method} admin eppn=${user.eppn}`);
+    try {
+      return await handler(req, res, access.eppn);
+    } catch (err) {
+      // 例外の中身は応答に返さず、ログにだけ出す
+      loggerError(`api error: ${apiPathOf(req)} ${req.method} admin eppn=${user.eppn}`, err);
+      return res.status(500).json({ error: { errorMessage: "サーバーで問題が起きました" } });
+    }
+  };
+
+/** Content-Type が application/json か（charset などの付け足しは問わない） */
+export const isJsonRequest = (req: NextApiRequest): boolean =>
+  (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase() === "application/json";
 
 const pathOf = (url: string | undefined): string => (url ?? "").split("?")[0];
 const apiPathOf = (req: NextApiRequest): string => pathOf(req.url);

@@ -35,6 +35,7 @@ jest.mock("@/lib/prisma", () => ({
     users: { findUnique: jest.fn() },
     submittedBadges: { deleteMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   },
 }));
 jest.mock("did-jwt-vc", () => ({ verifyCredential: jest.fn() }));
@@ -48,7 +49,11 @@ const mockPrisma = prisma as unknown as {
   users: { findUnique: jest.Mock };
   submittedBadges: { deleteMany: jest.Mock; create: jest.Mock };
   $transaction: jest.Mock;
+  $queryRaw: jest.Mock;
 };
+
+// 提出の保存はトランザクションの中で行う。渡された関数を、差し替えた prisma で実行する
+const runTransaction = async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma);
 const mockVerifyCredential = verifyCredential as jest.Mock;
 const mockResolver = Resolver as unknown as jest.Mock;
 const mockGetResolver = getResolver as jest.Mock;
@@ -87,7 +92,9 @@ describe("POST /t/[key]/api/v1/submission_badge（Moodle 4.5 のバッジ）", (
     process.env = { ...OLD_ENV, openbadge_verifier_url: "http://verifier.example.org/" };
     mockPrisma.tenants.findUnique.mockResolvedValue(TENANT);
     mockPrisma.users.findUnique.mockResolvedValue({ userID: USER_ID });
-    mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => ops);
+    mockPrisma.$transaction.mockImplementation(runTransaction);
+    // 保存の前にロックして読むテナントの状態
+    mockPrisma.$queryRaw.mockResolvedValue([{ status: "active" }]);
     mockPrisma.submittedBadges.deleteMany.mockReturnValue({ count: 0 });
     mockPrisma.submittedBadges.create.mockImplementation(({ data }) => ({ id: 1, ...data }));
     mockGetResolver.mockReturnValue({});
@@ -152,6 +159,18 @@ describe("POST /t/[key]/api/v1/submission_badge（Moodle 4.5 のバッジ）", (
         badgeIssuerName: "テスト用の発行者",
       }),
     });
+  });
+
+  test("検証の間にテナントが使わない・完全に削除になったら、入口で断るときと同じ 400・100 で、保存しない", async () => {
+    // 入口ではテナントが使う状態で、保存の前にロックして読み直すと、完全に削除になっている
+    mockPrisma.$queryRaw.mockResolvedValue([{ status: "deleted" }]);
+
+    const res = await submit(await vcFor(assertion45));
+
+    expect(res.statusCode).toBe(400);
+    expect(res._getJSONData()).toEqual({ reason_code: 100, reason_msg: "Error, submission is not accepted." });
+    expect(mockPrisma.submittedBadges.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.submittedBadges.create).not.toHaveBeenCalled();
   });
 
   test("VC のメールアドレスが授与の受け取り手と合わなければ、400・102 で検証サービスに問い合わせない", async () => {
@@ -235,7 +254,9 @@ describe("POST /t/[key]/api/v1/submission_badge（Moodle 5.3 のバッジ）", (
     process.env = { ...OLD_ENV, openbadge_verifier_url: "http://verifier.example.org/" };
     mockPrisma.tenants.findUnique.mockResolvedValue(TENANT);
     mockPrisma.users.findUnique.mockResolvedValue({ userID: USER_ID });
-    mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => ops);
+    mockPrisma.$transaction.mockImplementation(runTransaction);
+    // 保存の前にロックして読むテナントの状態
+    mockPrisma.$queryRaw.mockResolvedValue([{ status: "active" }]);
     mockPrisma.submittedBadges.deleteMany.mockReturnValue({ count: 0 });
     mockPrisma.submittedBadges.create.mockImplementation(({ data }) => ({ id: 1, ...data }));
     mockGetResolver.mockReturnValue({});

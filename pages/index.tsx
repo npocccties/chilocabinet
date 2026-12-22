@@ -8,9 +8,9 @@ import { SelectTenantPageProps, selectTenantPage } from "@/lib/auth";
 import type { GetServerSideProps, NextPage } from "next";
 
 // テナントを選ぶ画面（職員として見られるテナントが 2 つ以上のときだけ出す）
-const SelectTenant: NextPage<SelectTenantPageProps> = ({ loginUser, tenants }) => {
+const SelectTenant: NextPage<SelectTenantPageProps> = ({ loginUser, tenants, isSystemAdmin }) => {
   return (
-    <Layout maxW="container.xl" loginUser={loginUser}>
+    <Layout maxW="container.xl" loginUser={loginUser} isSystemAdmin={isSystemAdmin}>
       <Flex direction={"column"} alignItems={"center"} gap={"24px"}>
         <Box fontWeight={"bold"} fontSize={"22px"}>
           テナントを選んでください

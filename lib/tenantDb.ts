@@ -75,13 +75,34 @@ export const listLearners = async (tenantId: number) => {
   return { learners, unregistered };
 };
 
-/** 学習者を置き換える（そのテナントの学習者だけを消して、入れ直す） */
-export const replaceLearners = async (tenantId: number, rows: { userID: string; userName: string }[]) => {
+type Tx = Prisma.TransactionClient;
+
+/**
+ * テナントの行を共有ロックして、使う（active）状態かを確かめる。書き込むトランザクションの最初に呼ぶ。
+ * 入口で確かめてから書くまでの間に、テナントを使わないにされたり完全に削除されたりしても、消したはずのデータを残さないため。
+ * 共有ロックは、書き込みどうし（提出どうし）では待たないが、テナントの状態の変更とは互いに待つ。
+ * 状態の変更が先なら、ここで使わない・削除を読んで書かずに断り、ここが先なら、状態の変更はこの書き込みが終わるのを待つ
+ * （そのあとの完全に削除で、この書き込みも消える）
+ */
+const lockActiveTenant = async (tx: Tx, tenantId: number): Promise<boolean> => {
+  const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM tenants WHERE tenant_id = ${tenantId} FOR SHARE`;
+  return rows[0]?.status === "active";
+};
+
+/**
+ * 学習者を置き換える（そのテナントの学習者だけを消して、入れ直す）。
+ * テナントが使う状態でなくなっていたら、書かずに false を返す
+ */
+export const replaceLearners = async (tenantId: number, rows: { userID: string; userName: string }[]): Promise<boolean> => {
   const createdAt = nowJst();
-  await prisma.$transaction([
-    prisma.users.deleteMany({ where: { tenantId } }),
-    prisma.users.createMany({ data: rows.map((row) => ({ tenantId, ...row, createdAt })) }),
-  ]);
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockActiveTenant(tx, tenantId))) {
+      return false;
+    }
+    await tx.users.deleteMany({ where: { tenantId } });
+    await tx.users.createMany({ data: rows.map((row) => ({ tenantId, ...row, createdAt })) });
+    return true;
+  });
 };
 
 /** 学習者として登録されているか（提出を受け付けるかの判定） */
@@ -202,17 +223,21 @@ export const exportBadgeSubmitters = async (tenantId: number, badgeClassIds: str
     }));
 };
 
-/** 提出を保存する（同じ人の同じバッジの前の提出は消す。どちらもそのテナントの中だけ） */
+/**
+ * 提出を保存する（同じ人の同じバッジの前の提出は消す。どちらもそのテナントの中だけ）。
+ * 検証の間にテナントが使う状態でなくなっていたら、書かずに "tenant_not_accepting" を返す
+ */
 export const saveSubmission = async (
   tenantId: number,
   data: Omit<Prisma.SubmittedBadgesUncheckedCreateInput, "tenantId" | "downloadedAt">,
-) => {
-  const [, created] = await prisma.$transaction([
-    prisma.submittedBadges.deleteMany({ where: { tenantId, userID: data.userID, badgeClassId: data.badgeClassId } }),
-    prisma.submittedBadges.create({ data: { tenantId, ...data, downloadedAt: null } }),
-  ]);
-  return created;
-};
+) =>
+  prisma.$transaction(async (tx) => {
+    if (!(await lockActiveTenant(tx, tenantId))) {
+      return "tenant_not_accepting" as const;
+    }
+    await tx.submittedBadges.deleteMany({ where: { tenantId, userID: data.userID, badgeClassId: data.badgeClassId } });
+    return tx.submittedBadges.create({ data: { tenantId, ...data, downloadedAt: null } });
+  });
 
 /** そのテナントの学習者と提出されたバッジを、全部消す */
 export const clearTenantData = async (tenantId: number) => {

@@ -1,4 +1,4 @@
-import { requireTenantPage, selectTenantPage } from "@/lib/auth";
+import { requireSystemAdminPage, requireTenantPage, selectTenantPage } from "@/lib/auth";
 import { findActiveTenantsOfStaff, Tenant } from "@/lib/tenantDb";
 import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
@@ -56,6 +56,7 @@ describe("requireTenantPage（テナントの画面の getServerSideProps）", (
         loginUser: { displayName: "テスト 職員" },
         tenant: { key: "univ-a", name: "A 大学", userlistTitle: "2027 年度" },
         tenantCount: 1,
+        isSystemAdmin: false,
       },
     });
   });
@@ -100,6 +101,7 @@ describe("selectTenantPage（テナントを選ぶ画面の getServerSideProps�
           { key: "univ-a", name: "A 大学" },
           { key: "univ-b", name: "B 大学" },
         ],
+        isSystemAdmin: false,
       },
     });
   });
@@ -120,5 +122,45 @@ describe("selectTenantPage（テナントを選ぶ画面の getServerSideProps�
     await expect(selectTenantPage(contextWith({}))).resolves.toEqual({
       redirect: { destination: "/redirect", permanent: false },
     });
+  });
+});
+
+describe("requireSystemAdminPage（システム管理者の画面の getServerSideProps）", () => {
+  test("システム管理者なら、表示用の名前と、職員としても見られるテナントがあるかだけを渡す", async () => {
+    await expect(requireSystemAdminPage(contextWith(await cookieFor("admin1@example.org"), {}, "/admin"))).resolves.toEqual({
+      props: { loginUser: { displayName: "テスト 職員" }, hasStaffTenants: false },
+    });
+  });
+
+  test("システム管理者が職員でもあれば、hasStaffTenants は true（上部のバーに職員の画面へのリンクを出す）", async () => {
+    process.env.system_admin_eppns = "admin1@example.org, staff1@example.org";
+    const result = await requireSystemAdminPage(contextWith(await cookieFor("staff1@example.org"), {}, "/admin"));
+    expect(result).toMatchObject({ props: { hasStaffTenants: true } });
+  });
+
+  test("職員でも、システム管理者でなければ、「使う権限がない」画面へ送る", async () => {
+    await expect(requireSystemAdminPage(contextWith(await cookieFor("staff1@example.org"), {}, "/admin"))).resolves.toEqual({
+      redirect: { destination: "/forbidden", permanent: false },
+    });
+  });
+
+  test("ログインしていなければ、ログインの戻り先へ送る", async () => {
+    await expect(requireSystemAdminPage(contextWith({}, {}, "/admin"))).resolves.toEqual({
+      redirect: { destination: "/redirect", permanent: false },
+    });
+  });
+});
+
+describe("職員の画面の上部のバーに出す、システム管理者の画面へのリンク", () => {
+  test("テナントの画面で、システム管理者なら isSystemAdmin は true", async () => {
+    process.env.system_admin_eppns = "staff1@example.org";
+    const result = await requireTenantPage(contextWith(await cookieFor("staff1@example.org"), { key: "univ-a" }));
+    expect(result).toMatchObject({ props: { isSystemAdmin: true } });
+  });
+
+  test("テナントを選ぶ画面で、システム管理者なら isSystemAdmin は true", async () => {
+    process.env.system_admin_eppns = "both@example.org";
+    const result = await selectTenantPage(contextWith(await cookieFor("both@example.org")));
+    expect(result).toMatchObject({ props: { isSystemAdmin: true } });
   });
 });
