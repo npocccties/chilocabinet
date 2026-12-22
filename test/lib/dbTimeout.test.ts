@@ -26,7 +26,8 @@ describe("isDbTimeout", () => {
   });
 });
 
-test("ロックを待ってから長い問い合わせが止まっても、nginx の既定の 60 秒より先に終わる", () => {
-  expect(LOCK_TIMEOUT_MS + STATEMENT_TIMEOUT_MS).toBeLessThan(60_000);
+test("1 つの問い合わせは、nginx の既定の 60 秒より先に止まる（ロックの待ちは、それより先に止まる）", () => {
+  expect(LOCK_TIMEOUT_MS).toBeLessThan(STATEMENT_TIMEOUT_MS);
+  expect(STATEMENT_TIMEOUT_MS).toBeLessThan(60_000);
   expect(STATEMENT_TIMEOUT_MS).toBeLessThan(PURGE_TIMEOUT_MS);
 });
