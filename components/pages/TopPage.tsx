@@ -60,7 +60,13 @@ const TopLinks: React.FC<{ url: string }> = ({ url }) => {
     const controller = new AbortController();
     axios
       .get<{ groups: TopLinkGroup[] }>(url, { signal: controller.signal })
-      .then((resp) => setGroups(resp.data.groups))
+      .then((resp) => {
+        // 200 でも、途中の機器が別の本文を返すことがある。形が違えば、読み込みの失敗として扱う
+        if (!Array.isArray(resp.data?.groups)) {
+          throw new Error("top-links の応答の形が違います");
+        }
+        setGroups(resp.data.groups);
+      })
       .catch(() => {
         // 別の画面へ移って取りやめたときは、何もしない
         if (!controller.signal.aborted) {

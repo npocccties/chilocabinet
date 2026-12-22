@@ -136,7 +136,7 @@ export const Dialog = () => {
  
   if(stateDialog.type == 5) {
     title = "確認";
-    msg = "学習者を更新しました";
+    msg = "学習者の登録を更新しました";
     button1 = null;
     button2 = null;
     useCloseButton = true;
