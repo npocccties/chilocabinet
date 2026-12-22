@@ -1,5 +1,5 @@
 import { addStaff, removeStaff } from "@/lib/adminDb";
-import { checkStaffFields, isStaffEppnToRemove } from "@/lib/adminInput";
+import { checkStaffFields, forLog, isStaffEppnToRemove } from "@/lib/adminInput";
 import { withSystemAdminApi } from "@/lib/auth";
 import { loggerInfo } from "@/lib/logger";
 import { isTenantKey } from "@/lib/tenantKey";
@@ -39,6 +39,6 @@ export default withSystemAdminApi(["POST", "DELETE"], async (req, res, adminEppn
   if ((await removeStaff(key, eppn)) === "not_found") {
     return res.status(404).json({ error: { errorMessage: "このテナントの職員に、その eppn はありません" } });
   }
-  loggerInfo(`admin: remove staff key=${key} staff=${JSON.stringify(eppn)} eppn=${adminEppn}`);
+  loggerInfo(`admin: remove staff key=${key} staff=${forLog(eppn)} eppn=${adminEppn}`);
   return res.status(200).json({ eppn });
 });

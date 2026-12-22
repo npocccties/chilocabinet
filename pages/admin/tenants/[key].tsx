@@ -99,6 +99,10 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
     const seq = ++loadSeq.current;
     const result = await fetchTenant();
     if (result.error && !result.notFound) {
+      // まだこのキーの内容がない（戻る・進むで来たばかりで、その読み込みの応答を捨てた）ときは、誤りを出す（読み込み中のままにしない）
+      if (seq === loadSeq.current && currentKey.current === tenantKey) {
+        setLoaded((prev) => (prev?.key === tenantKey ? prev : result));
+      }
       return result.error;
     }
     if (seq === loadSeq.current && currentKey.current === tenantKey) {

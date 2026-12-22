@@ -58,6 +58,10 @@ export const checkTenantUpdate = (
   if (typeof before.tenant_name !== "string" || typeof before.userlist_title !== "string") {
     return { message: "変える前の内容を送ってください" };
   }
+  // DB の条件に使うので、DB に入らない NUL は断る（DB に渡すと 500 になる）
+  if (before.tenant_name.includes("\u0000") || before.userlist_title.includes("\u0000")) {
+    return { message: "変える前の内容が正しくありません" };
+  }
   const fields = checkTenantFields(input);
   if ("message" in fields) {
     return fields;
@@ -94,14 +98,26 @@ export const checkStaffFields = (body: unknown): Checked<{ eppn: string; memo: s
  * ログには JSON の文字列として出す（改行などでログの行を崩させない）
  */
 export const isStaffEppnToRemove = (value: unknown): value is string =>
-  typeof value === "string" && value !== "" && value.length <= MAX_TEXT;
+  // NUL は DB に入らない（入っていることはない）ので断る（DB に渡すと 500 になる）
+  typeof value === "string" && value !== "" && value.length <= MAX_TEXT && !value.includes("\u0000");
+
+// ログに出すときに \uXXXX に置き換える文字：制御文字・見えない書式の文字（文字の向きを変える記号など）・行と段落の区切り
+const LOG_UNSAFE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+/**
+ * 利用者が送った値を、ログの 1 行に安全に出せる形にする。JSON の文字列にしたうえで、JSON では置き換わらない
+ * 文字の向きを変える記号・行の区切り・DEL なども \uXXXX にする（ログの行を割らせず、表示の順も入れ替えさせない）
+ */
+export const forLog = (value: string): string =>
+  JSON.stringify(value).replace(LOG_UNSAFE_CHARS, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`);
 
 //<---- トップの追加項目 ---->
 
 export type TopLinkGroupInput = { heading: string; links: { label: string; url: string }[] };
 
-const MAX_GROUPS = 20;
-const MAX_LINKS = 20;
+// 保存では新しい内容と変える前の内容の両方を送るので、上限いっぱいでも本文が 1MB（Next と nginx の既定の上限）に収まる数にする
+const MAX_GROUPS = 10;
+const MAX_LINKS = 10;
 const MAX_URL = 2048;
 
 // URL は http:// か https:// で始まるもの（javascript: などを置かせない）。空白と制御文字・見えない文字は含めない
