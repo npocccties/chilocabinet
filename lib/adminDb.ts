@@ -33,9 +33,10 @@ const NOT_DELETED = { in: ["active", "inactive"] };
 const TOP_LINKS_SELECT = {
   select: {
     heading: true,
-    links: { select: { label: true, url: true }, orderBy: { sortOrder: "asc" } },
+    links: { select: { label: true, url: true }, orderBy: [{ sortOrder: "asc" }, { linkId: "asc" }] },
   },
-  orderBy: { sortOrder: "asc" },
+  // 並び順が同じ行（SQL で入れたものなど）でも、毎回同じ順にする（読むたびに順が変わると、保存が 409 になり続ける）
+  orderBy: [{ sortOrder: "asc" }, { groupId: "asc" }],
 } satisfies Prisma.Tenants$topLinkGroupsArgs;
 
 const isUniqueViolation = (err: unknown): boolean =>
@@ -189,7 +190,7 @@ export const addStaff = async (tenantKey: string, input: { eppn: string; memo: s
       }
       await tx.staff.create({ data: { tenantId: tenant.tenantId, eppn: input.eppn, memo: input.memo } });
       return "ok";
-    });
+    }, { timeout: TENANT_WRITE_TIMEOUT_MS });
   } catch (err) {
     if (isUniqueViolation(err)) {
       return "duplicate";

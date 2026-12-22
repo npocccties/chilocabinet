@@ -77,13 +77,6 @@ export const listLearners = async (tenantId: number) => {
 
 type Tx = Prisma.TransactionClient;
 
-/**
- * テナントの行を共有ロックして、使う（active）状態かを確かめる。書き込むトランザクションの最初に呼ぶ。
- * 入口で確かめてから書くまでの間に、テナントを使わないにされたり完全に削除されたりしても、消したはずのデータを残さないため。
- * 共有ロックは、書き込みどうし（提出どうし）では待たないが、テナントの状態の変更とは互いに待つ。
- * 状態の変更が先なら、ここで使わない・削除を読んで書かずに断り、ここが先なら、状態の変更はこの書き込みが終わるのを待つ
- * （そのあとの完全に削除で、この書き込みも消える）
- */
 // 完全に削除のトランザクションの打ち切りまでの時間。提出されたバッジ（画像を含む）が多いテナントでも、打ち切られないようにする。
 // nginx が応答を待つ時間（既定 60 秒）より短くする
 export const PURGE_TIMEOUT_MS = 50_000;
@@ -92,6 +85,13 @@ export const PURGE_TIMEOUT_MS = 50_000;
 // （短いと、待っている間に打ち切られて 500 になり、提出なら理由コードを返せない）
 export const TENANT_WRITE_TIMEOUT_MS = PURGE_TIMEOUT_MS + 5_000;
 
+/**
+ * テナントの行を共有ロックして、使う（active）状態かを確かめる。書き込むトランザクションの最初に呼ぶ。
+ * 入口で確かめてから書くまでの間に、テナントを使わないにされたり完全に削除されたりしても、消したはずのデータを残さないため。
+ * 共有ロックは、書き込みどうし（提出どうし）では待たないが、テナントの状態の変更とは互いに待つ。
+ * 状態の変更が先なら、ここで使わない・削除を読んで書かずに断り、ここが先なら、状態の変更はこの書き込みが終わるのを待つ
+ * （そのあとの完全に削除で、この書き込みも消える）
+ */
 const lockActiveTenant = async (tx: Tx, tenantId: number): Promise<boolean> => {
   const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM tenants WHERE tenant_id = ${tenantId} FOR SHARE`;
   return rows[0]?.status === "active";
@@ -263,9 +263,10 @@ export const listTopLinks = async (tenantId: number) => {
     where: { tenantId },
     select: {
       heading: true,
-      links: { select: { label: true, url: true }, orderBy: { sortOrder: "asc" } },
+      links: { select: { label: true, url: true }, orderBy: [{ sortOrder: "asc" }, { linkId: "asc" }] },
     },
-    orderBy: { sortOrder: "asc" },
+    // 並び順が同じ行（SQL で入れたものなど）でも、毎回同じ順にする
+    orderBy: [{ sortOrder: "asc" }, { groupId: "asc" }],
   });
   return groups;
 };

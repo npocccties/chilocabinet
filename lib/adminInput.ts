@@ -15,6 +15,12 @@ const UNUSABLE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 /** 名前などに使えない文字を含むか */
 export const hasUnusableChars = (value: string): boolean => UNUSABLE_CHARS.test(value);
 
+// 表示しても見えない文字（空白、ハングルの埋め字・異体字セレクタなどの既定で無視される文字、点字の空白）
+const INVISIBLE_CHARS = /[\s\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/** 見える文字を 1 つ以上含むか（見えない文字だけの名前や見出しを作らせない） */
+export const hasVisibleChar = (value: string): boolean => value.replace(INVISIBLE_CHARS, "") !== "";
+
 const UNUSABLE_MESSAGE = "に、改行や見えない文字は使えません";
 
 /** テナント名（必須）と学習者一覧のタイトル（空でよい。送らなければ空） */
@@ -25,7 +31,7 @@ export const checkTenantFields = (body: unknown): Checked<{ name: string; userli
   }
   const name = textOf(input.tenant_name);
   const userlistTitle = textOf(input.userlist_title);
-  if (name === "") {
+  if (!hasVisibleChar(name)) {
     return { message: "テナント名を入力してください" };
   }
   if (hasUnusableChars(name) || hasUnusableChars(userlistTitle)) {
@@ -84,10 +90,11 @@ export const checkStaffFields = (body: unknown): Checked<{ eppn: string; memo: s
 
 /**
  * 職員から外す eppn。登録されている値と同じものを、前後の空白も除かずに受ける
- * （SQL で入れた、今の形の確かめに合わない eppn も外せるように、形は確かめない）。ログに出すので、制御文字を含むものは断る
+ * （SQL で入れた、今の形の確かめに合わない eppn や、タブ・改行などが混じった eppn も外せるように、形も文字も確かめない）。
+ * ログには JSON の文字列として出す（改行などでログの行を崩させない）
  */
 export const isStaffEppnToRemove = (value: unknown): value is string =>
-  typeof value === "string" && value !== "" && value.length <= MAX_TEXT && !/\p{C}/u.test(value);
+  typeof value === "string" && value !== "" && value.length <= MAX_TEXT;
 
 //<---- トップの追加項目 ---->
 
@@ -123,7 +130,7 @@ export const checkTopLinkGroups = (value: unknown): Checked<TopLinkGroupInput[]>
     const group = (rawGroup ?? {}) as Record<string, unknown>;
     const where = `${i + 1} 番目の見出し`;
     const heading = textOf(group.heading);
-    if (heading === "") {
+    if (!hasVisibleChar(heading)) {
       return { message: `${where}を入力してください` };
     }
     if (hasUnusableChars(heading) || heading.length > MAX_TEXT) {
@@ -141,7 +148,7 @@ export const checkTopLinkGroups = (value: unknown): Checked<TopLinkGroupInput[]>
       const linkWhere = `見出し「${heading}」の ${j + 1} 番目のリンク`;
       const label = textOf(link.label);
       const url = textOf(link.url);
-      if (label === "") {
+      if (!hasVisibleChar(label)) {
         return { message: `${linkWhere}のテキストを入力してください` };
       }
       if (hasUnusableChars(label) || label.length > MAX_TEXT) {

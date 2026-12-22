@@ -39,6 +39,6 @@ export default withSystemAdminApi(["POST", "DELETE"], async (req, res, adminEppn
   if ((await removeStaff(key, eppn)) === "not_found") {
     return res.status(404).json({ error: { errorMessage: "このテナントの職員に、その eppn はありません" } });
   }
-  loggerInfo(`admin: remove staff key=${key} staff=${eppn} eppn=${adminEppn}`);
+  loggerInfo(`admin: remove staff key=${key} staff=${JSON.stringify(eppn)} eppn=${adminEppn}`);
   return res.status(200).json({ eppn });
 });

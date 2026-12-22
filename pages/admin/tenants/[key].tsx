@@ -83,19 +83,29 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
   // URL のキーが変わったとき（戻る・進むなど）も、新しく読み込むので、前のキーの読み込みの応答は捨てられる
   const loadSeq = useRef(0);
 
+  // 今の URL のキー。前のキーの画面で始めた保存が、キーが変わったあとに終わっても、その読み直しをしないために使う
+  const currentKey = useRef(tenantKey);
+  useEffect(() => {
+    currentKey.current = tenantKey;
+  }, [tenantKey]);
+
   // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）。
   // ただし、テナントがなくなっていた（404）ときは、内容を消して、そのことを出す（操作できるように見せたままにしない）
   const load = useCallback(async (): Promise<string | null> => {
+    // 前のキーの画面の保存が、戻る・進むのあとに終わったときは、読み直さない（今のキーの読み込みを古いものとして捨てさせない）
+    if (currentKey.current !== tenantKey) {
+      return null;
+    }
     const seq = ++loadSeq.current;
     const result = await fetchTenant();
     if (result.error && !result.notFound) {
       return result.error;
     }
-    if (seq === loadSeq.current) {
+    if (seq === loadSeq.current && currentKey.current === tenantKey) {
       setLoaded(result);
     }
     return result.error;
-  }, [fetchTenant]);
+  }, [fetchTenant, tenantKey]);
 
   useEffect(() => {
     if (!tenantKey) {
@@ -156,6 +166,13 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
   // 古い値のまま保存して、ほかの管理者の変更を戻さないため（API でも、変える前の値で確かめて断る）
   const [synced, setSynced] = useState({ name: tenant.name, userlistTitle: tenant.userlistTitle });
   if (synced.name !== tenant.name || synced.userlistTitle !== tenant.userlistTitle) {
+    // 入力欄で直していた内容が、読み直した内容とも違うときだけ知らせる（自分の保存の読み直しでは知らせない。
+    // サーバーは前後の空白を除いて保存するので、除いてから比べる）
+    const inputDirty = name.trim() !== synced.name || userlistTitle.trim() !== synced.userlistTitle;
+    const inputMatches = name.trim() === tenant.name && userlistTitle.trim() === tenant.userlistTitle;
+    if (inputDirty && !inputMatches) {
+      setNotice({ status: "error", message: "ほかの管理者が基本の情報を変えたため、最新の内容を読み直しました。保存していない変更は消えました" });
+    }
     setSynced({ name: tenant.name, userlistTitle: tenant.userlistTitle });
     setName(tenant.name);
     setUserlistTitle(tenant.userlistTitle);
@@ -191,11 +208,11 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
         </FormControl>
         <FormControl isRequired>
           <FormLabel>テナント名</FormLabel>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={256} />
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={256} isDisabled={saving} />
         </FormControl>
         <FormControl>
           <FormLabel>学習者一覧のタイトル</FormLabel>
-          <Input value={userlistTitle} onChange={(e) => setUserlistTitle(e.target.value)} maxLength={256} />
+          <Input value={userlistTitle} onChange={(e) => setUserlistTitle(e.target.value)} maxLength={256} isDisabled={saving} />
           <FormHelperText>空なら、学習者一覧の見出しにタイトルを付けません。</FormHelperText>
         </FormControl>
         <NoticeBox notice={notice} />
@@ -362,8 +379,12 @@ const toDraft = (groups: AdminTenantDetail["topLinks"]): DraftGroup[] =>
     links: group.links.map((link) => ({ id: draftId(), label: link.label, url: link.url })),
   }));
 
+// 送る形にする。サーバーと同じく前後の空白を除く（読み直した内容と比べるときに、空白の違いで別のものと見なさないため）
 const fromDraft = (groups: DraftGroup[]): AdminTenantDetail["topLinks"] =>
-  groups.map((group) => ({ heading: group.heading, links: group.links.map(({ label, url }) => ({ label, url })) }));
+  groups.map((group) => ({
+    heading: group.heading.trim(),
+    links: group.links.map(({ label, url }) => ({ label: label.trim(), url: url.trim() })),
+  }));
 
 /** 並びの i 番目を、i + step 番目と入れ替える（端を越えるときはそのまま） */
 const moved = <T,>(items: T[], i: number, step: -1 | 1): T[] => {
@@ -432,92 +453,97 @@ const TopLinksSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Prom
       <Box fontSize={"sm"} color={"gray.600"}>
         職員の画面のトップに、見出しとリンクを並べます。リンクは新しいタブで開きます。URL は https:// か http:// で始まるものだけです。
       </Box>
-      {draft.length === 0 && <Box>まだ追加項目はありません。</Box>}
-      {draft.map((group, i) => (
-        <Stack key={group.id} spacing={3} borderWidth={"1px"} borderRadius={"md"} p={4}>
-          <Flex gap={2} alignItems={"flex-end"} wrap={"wrap"}>
-            <FormControl isRequired maxW={"360px"}>
-              <FormLabel>見出し</FormLabel>
-              <Input
-                value={group.heading}
-                onChange={(e) => updateGroup(group.id, (g) => ({ ...g, heading: e.target.value }))}
-                maxLength={256}
-              />
-            </FormControl>
-            <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, -1))} isDisabled={i === 0}>
-              見出しを上へ
-            </Button>
-            <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, 1))} isDisabled={i === draft.length - 1}>
-              見出しを下へ
-            </Button>
-            <Button
-              size={"sm"}
-              variant={"outline"}
-              colorScheme={"red"}
-              onClick={() => edit((groups) => groups.filter((g) => g.id !== group.id))}
-            >
-              見出しを削除
-            </Button>
-          </Flex>
-          {group.links.map((link, j) => (
-            <Flex key={link.id} gap={2} alignItems={"flex-end"} wrap={"wrap"} pl={4}>
-              <FormControl isRequired maxW={"240px"}>
-                <FormLabel fontSize={"sm"}>リンクのテキスト</FormLabel>
-                <Input
+      {/* 保存の間は直させない（保存中に直した内容が、読み直しで消えないように） */}
+      <Box as="fieldset" disabled={saving} border={"none"} p={0} m={0} minW={0}>
+        <Stack spacing={4}>
+          {draft.length === 0 && <Box>まだ追加項目はありません。</Box>}
+          {draft.map((group, i) => (
+            <Stack key={group.id} spacing={3} borderWidth={"1px"} borderRadius={"md"} p={4}>
+              <Flex gap={2} alignItems={"flex-end"} wrap={"wrap"}>
+                <FormControl isRequired maxW={"360px"}>
+                  <FormLabel>見出し</FormLabel>
+                  <Input
+                    value={group.heading}
+                    onChange={(e) => updateGroup(group.id, (g) => ({ ...g, heading: e.target.value }))}
+                    maxLength={256}
+                  />
+                </FormControl>
+                <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, -1))} isDisabled={i === 0}>
+                  見出しを上へ
+                </Button>
+                <Button size={"sm"} onClick={() => edit((groups) => moved(groups, i, 1))} isDisabled={i === draft.length - 1}>
+                  見出しを下へ
+                </Button>
+                <Button
                   size={"sm"}
-                  value={link.label}
-                  onChange={(e) => updateLink(group.id, link.id, { label: e.target.value })}
-                  maxLength={256}
-                />
-              </FormControl>
-              <FormControl isRequired maxW={"360px"}>
-                <FormLabel fontSize={"sm"}>URL</FormLabel>
-                <Input
-                  size={"sm"}
-                  value={link.url}
-                  onChange={(e) => updateLink(group.id, link.id, { url: e.target.value })}
-                  maxLength={2048}
-                  placeholder="https://"
-                />
-              </FormControl>
-              <Button
-                size={"sm"}
-                onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, -1) }))}
-                isDisabled={j === 0}
-              >
-                上へ
-              </Button>
-              <Button
-                size={"sm"}
-                onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, 1) }))}
-                isDisabled={j === group.links.length - 1}
-              >
-                下へ
-              </Button>
-              <Button
-                size={"sm"}
-                variant={"outline"}
-                colorScheme={"red"}
-                onClick={() => updateGroup(group.id, (g) => ({ ...g, links: g.links.filter((l) => l.id !== link.id) }))}
-              >
-                削除
-              </Button>
-            </Flex>
+                  variant={"outline"}
+                  colorScheme={"red"}
+                  onClick={() => edit((groups) => groups.filter((g) => g.id !== group.id))}
+                >
+                  見出しを削除
+                </Button>
+              </Flex>
+              {group.links.map((link, j) => (
+                <Flex key={link.id} gap={2} alignItems={"flex-end"} wrap={"wrap"} pl={4}>
+                  <FormControl isRequired maxW={"240px"}>
+                    <FormLabel fontSize={"sm"}>リンクのテキスト</FormLabel>
+                    <Input
+                      size={"sm"}
+                      value={link.label}
+                      onChange={(e) => updateLink(group.id, link.id, { label: e.target.value })}
+                      maxLength={256}
+                    />
+                  </FormControl>
+                  <FormControl isRequired maxW={"360px"}>
+                    <FormLabel fontSize={"sm"}>URL</FormLabel>
+                    <Input
+                      size={"sm"}
+                      value={link.url}
+                      onChange={(e) => updateLink(group.id, link.id, { url: e.target.value })}
+                      maxLength={2048}
+                      placeholder="https://"
+                    />
+                  </FormControl>
+                  <Button
+                    size={"sm"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, -1) }))}
+                    isDisabled={j === 0}
+                  >
+                    上へ
+                  </Button>
+                  <Button
+                    size={"sm"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: moved(g.links, j, 1) }))}
+                    isDisabled={j === group.links.length - 1}
+                  >
+                    下へ
+                  </Button>
+                  <Button
+                    size={"sm"}
+                    variant={"outline"}
+                    colorScheme={"red"}
+                    onClick={() => updateGroup(group.id, (g) => ({ ...g, links: g.links.filter((l) => l.id !== link.id) }))}
+                  >
+                    削除
+                  </Button>
+                </Flex>
+              ))}
+              <Box pl={4}>
+                <Button size={"sm"} variant={"outline"} onClick={() => updateGroup(group.id, (g) => ({ ...g, links: [...g.links, emptyLink()] }))}>
+                  リンクを追加
+                </Button>
+              </Box>
+            </Stack>
           ))}
-          <Box pl={4}>
-            <Button size={"sm"} variant={"outline"} onClick={() => updateGroup(group.id, (g) => ({ ...g, links: [...g.links, emptyLink()] }))}>
-              リンクを追加
+          <Box>
+            <Button
+              variant={"outline"}
+              onClick={() => edit((groups) => [...groups, { id: draftId(), heading: "", links: [emptyLink()] }])}
+            >
+              見出しを追加
             </Button>
           </Box>
         </Stack>
-      ))}
-      <Box>
-        <Button
-          variant={"outline"}
-          onClick={() => edit((groups) => [...groups, { id: draftId(), heading: "", links: [emptyLink()] }])}
-        >
-          見出しを追加
-        </Button>
       </Box>
       <NoticeBox notice={notice} />
       <Flex gap={3}>
