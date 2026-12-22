@@ -120,9 +120,11 @@ const MAX_GROUPS = 10;
 const MAX_LINKS = 10;
 const MAX_URL = 2048;
 
-// URL は http:// か https:// で始まるもの（javascript: などを置かせない）。空白と制御文字・見えない文字は含めない
+// URL は http:// か https:// で始まるもの（javascript: などを置かせない）。
+// 空白と制御文字を含まない ASCII の文字だけにする（日本語などはパーセントエンコードしてもらう）。
+// 文字数の上限がそのままバイト数の上限になり、上限いっぱいでも保存の本文が 1MB に収まる
 const isLinkUrl = (value: string): boolean => {
-  if (value.length > MAX_URL || !/^https?:\/\//i.test(value) || /[\s\p{C}]/u.test(value)) {
+  if (value.length > MAX_URL || !/^https?:\/\//i.test(value) || /[^\x21-\x7e]/.test(value)) {
     return false;
   }
   try {
@@ -171,7 +173,9 @@ export const checkTopLinkGroups = (value: unknown): Checked<TopLinkGroupInput[]>
         return { message: `${linkWhere}のテキストは、改行や見えない文字を含まない ${MAX_TEXT} 文字までにしてください` };
       }
       if (!isLinkUrl(url)) {
-        return { message: `${linkWhere}の URL は、https:// か http:// で始まる形で入力してください` };
+        return {
+          message: `${linkWhere}の URL は、https:// か http:// で始まる形で、日本語などはパーセントエンコードして入力してください`,
+        };
       }
       links.push({ label, url });
     }

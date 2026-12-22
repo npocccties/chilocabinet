@@ -172,8 +172,9 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
   if (synced.name !== tenant.name || synced.userlistTitle !== tenant.userlistTitle) {
     // 入力欄で直していた内容が、読み直した内容とも違うときだけ知らせる（自分の保存の読み直しでは知らせない。
     // サーバーは前後の空白を除いて保存するので、除いてから比べる）
-    const inputDirty = name.trim() !== synced.name || userlistTitle.trim() !== synced.userlistTitle;
-    const inputMatches = name.trim() === tenant.name && userlistTitle.trim() === tenant.userlistTitle;
+    // （SQL で前後に空白を付けて入れた値も、空白を除いて比べる）
+    const inputDirty = name.trim() !== synced.name.trim() || userlistTitle.trim() !== synced.userlistTitle.trim();
+    const inputMatches = name.trim() === tenant.name.trim() && userlistTitle.trim() === tenant.userlistTitle.trim();
     if (inputDirty && !inputMatches) {
       setNotice({ status: "error", message: "ほかの管理者が基本の情報を変えたため、最新の内容を読み直しました。保存していない変更は消えました" });
     }
@@ -195,8 +196,9 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
-      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
-      void onSaved();
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
+      // （読み直しの前に打った内容が、読み直しで消えないように）
+      await onSaved();
     }
     setSaving(false);
   };
@@ -384,11 +386,13 @@ const toDraft = (groups: AdminTenantDetail["topLinks"]): DraftGroup[] =>
   }));
 
 // 送る形にする。サーバーと同じく前後の空白を除く（読み直した内容と比べるときに、空白の違いで別のものと見なさないため）
-const fromDraft = (groups: DraftGroup[]): AdminTenantDetail["topLinks"] =>
+const trimmedLinks = (groups: AdminTenantDetail["topLinks"]): AdminTenantDetail["topLinks"] =>
   groups.map((group) => ({
     heading: group.heading.trim(),
     links: group.links.map(({ label, url }) => ({ label: label.trim(), url: url.trim() })),
   }));
+
+const fromDraft = (groups: DraftGroup[]): AdminTenantDetail["topLinks"] => trimmedLinks(groups);
 
 /** 並びの i 番目を、i + step 番目と入れ替える（端を越えるときはそのまま） */
 const moved = <T,>(items: T[], i: number, step: -1 | 1): T[] => {
@@ -409,19 +413,22 @@ const TopLinksSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Prom
   const [notice, setNotice] = useState<Notice>(null);
   const [saving, setSaving] = useState(false);
 
-  // 読み直しでサーバーの内容が変わったら（自分の保存、ほかの管理者の変更）、画面の内容もそれにする
+  // 読み直しでサーバーの内容が変わったら（自分の保存、ほかの管理者の変更）、画面の内容もそれにする。
+  // synced はサーバーの値のまま持つ（保存のときに、変える前の内容として送る）。画面の内容と比べるときは、
+  // 両方とも前後の空白を除いた形にそろえる（SQL で空白を付けて入れた値を、直していないのに直したと見なさない）
   const serverKey = JSON.stringify(tenant.topLinks);
   const [synced, setSynced] = useState(serverKey);
+  const comparable = (key: string) => JSON.stringify(trimmedLinks(JSON.parse(key)));
   if (synced !== serverKey) {
     // 画面で直していた内容が、読み直した内容とも違うときだけ知らせる（自分の保存の読み直しでは知らせない）
     const draftKey = JSON.stringify(fromDraft(draft));
-    if (draftKey !== synced && draftKey !== serverKey) {
+    if (draftKey !== comparable(synced) && draftKey !== comparable(serverKey)) {
       setNotice({ status: "error", message: "ほかの管理者が追加項目を変えたため、最新の内容を読み直しました。保存していない変更は消えました" });
     }
     setSynced(serverKey);
     setDraft(toDraft(tenant.topLinks));
   }
-  const dirty = JSON.stringify(fromDraft(draft)) !== synced;
+  const dirty = JSON.stringify(fromDraft(draft)) !== comparable(synced);
 
   // 画面で直したら、前の保存の結果の知らせは消す（直したあとも「保存しました」と出したままにしない）
   const edit = (change: (groups: DraftGroup[]) => DraftGroup[]) => {
@@ -445,8 +452,9 @@ const TopLinksSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Prom
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
-      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
-      void onSaved();
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
+      // （読み直しの前に打った内容が、読み直しで消えないように）
+      await onSaved();
     }
     setSaving(false);
   };

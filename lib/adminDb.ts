@@ -209,14 +209,17 @@ export const removeStaff = async (tenantKey: string, eppn: string): Promise<Excl
   return result.count > 0 ? "ok" : "not_found";
 };
 
+// 送られた値のうち、文字列だけを使う（形の崩れた値は空にして、比べると違うものになる）
+const textOrEmpty = (value: unknown): string => (typeof value === "string" ? value : "");
+
 // 比べるために、追加項目を決まった形の文字列にする（余分な項目は落とす）
 const topLinksKey = (groups: unknown): string =>
   JSON.stringify(
     (Array.isArray(groups) ? groups : []).map((group) => ({
-      heading: String(group?.heading ?? ""),
+      heading: textOrEmpty(group?.heading),
       links: (Array.isArray(group?.links) ? group.links : []).map((link: { label?: unknown; url?: unknown }) => ({
-        label: String(link?.label ?? ""),
-        url: String(link?.url ?? ""),
+        label: textOrEmpty(link?.label),
+        url: textOrEmpty(link?.url),
       })),
     })),
   );
