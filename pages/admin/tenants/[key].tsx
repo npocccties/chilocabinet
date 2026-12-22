@@ -30,7 +30,7 @@ import {
 } from "@chakra-ui/react";
 import NextLink from "next/link";
 import { useRouter } from "next/router";
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { adminApi, adminTenantUrl, errorMessageOf } from "@/components/admin/adminApi";
 import { AdminLayout } from "@/components/admin/AdminLayout";
@@ -73,12 +73,17 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
   );
 
   // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）
+  // 読み直しが重なったときは、最後に頼んだものの応答だけを使う（あとから届いた古い応答で上書きしない）
+  const loadSeq = useRef(0);
   const load = useCallback(async (): Promise<string | null> => {
+    const seq = ++loadSeq.current;
     const result = await fetchTenant();
     if (result.error) {
       return result.error;
     }
-    setLoaded(result);
+    if (seq === loadSeq.current) {
+      setLoaded(result);
+    }
     return null;
   }, [fetchTenant]);
 
@@ -147,6 +152,8 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
+      void onSaved();
     }
     setSaving(false);
   };
@@ -245,6 +252,8 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
       setNotice(withReloadError("職員を足しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
+      void onChanged();
     }
     setBusy(false);
   };
@@ -260,6 +269,8 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
       setNotice(withReloadError("職員から外しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
+      void onChanged();
     }
     setBusy(false);
   };
@@ -342,6 +353,8 @@ const StatusSection: React.FC<{
       setNotice(withReloadError(next === "inactive" ? "使わないにしました" : "使うに戻しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
+      // ほかの管理者が先に変えたときなどに、古い内容のままにしない
+      void onChanged();
     }
     setBusy(false);
   };
@@ -361,6 +374,7 @@ const StatusSection: React.FC<{
       onPurged();
     } catch (err) {
       setPurgeError(errorMessageOf(err));
+      void onChanged();
       setBusy(false);
     }
   };

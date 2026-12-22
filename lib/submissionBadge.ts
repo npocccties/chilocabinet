@@ -287,6 +287,16 @@ async function submissionBadgeProc(tenantId: number, userID, userEMail: string, 
     loggerError(exp);
   }
 
+  if(newDbData === "tenant_not_accepting") {
+    // 検証の間に、テナントが使わない・完全に削除になった。入口で断るときと同じ応答にする
+    loggerWarn("API submission_badge: rejected, tenant not accepting at save.");
+    retStatus.fail = true;
+    retStatus.status_code = 400;
+    retStatus.reason_code = 100;
+    retStatus.reason_msg = "Error, submission is not accepted.";
+    return retStatus;
+  }
+
   if(newDbData == null) {
     loggerError(`ERROR: API submission_badge: DB insert fail, to SubmittedBadges table`);
 

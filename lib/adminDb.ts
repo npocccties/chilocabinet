@@ -115,6 +115,10 @@ export type PurgeResult = "purged" | "not_found" | "not_inactive";
  * 職員・トップの追加項目（見出しを消すとリンクも消える）・学習者・提出されたバッジを 1 つのトランザクションで消し、
  * テナントの行は status を deleted にして残す（キーを予約して、再び使わせない）。
  */
+// 完全に削除のトランザクションの打ち切りまでの時間。提出されたバッジ（画像を含む）が多いテナントでも、打ち切られないようにする。
+// nginx が応答を待つ時間（既定 60 秒）より短くする
+const PURGE_TIMEOUT_MS = 50_000;
+
 export const purgeTenant = async (tenantKey: string): Promise<PurgeResult> =>
   prisma.$transaction(async (tx) => {
     const tenant = await tx.tenants.findUnique({ where: { tenantKey }, select: { tenantId: true, status: true } });
@@ -135,7 +139,7 @@ export const purgeTenant = async (tenantKey: string): Promise<PurgeResult> =>
     await tx.users.deleteMany({ where });
     await tx.submittedBadges.deleteMany({ where });
     return "purged";
-  });
+  }, { timeout: PURGE_TIMEOUT_MS });
 
 export type StaffChangeResult = "ok" | "not_found" | "duplicate";
 

@@ -14,7 +14,10 @@ export default withTenantApi(["GET", "PUT"], async (req, res, tenant) => {
   if ("error" in result) {
     return res.status(400).json({ success: false, msg: result.error });
   }
-  await replaceLearners(tenant.tenantId, result.rows);
+  if (!(await replaceLearners(tenant.tenantId, result.rows))) {
+    // 入口で確かめたあとに、テナントが使わない・完全に削除になった。入口で断るときと同じ応答にする
+    return res.status(403).json({ error: { errorMessage: "使う権限がありません" } });
+  }
   return res.status(200).json({ success: true, msg: "success" });
 });
 
