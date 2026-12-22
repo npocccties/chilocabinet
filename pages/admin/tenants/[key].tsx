@@ -41,6 +41,12 @@ import type { GetServerSideProps, NextPage } from "next";
 
 type Notice = { status: "success" | "error"; message: string } | null;
 
+// 操作は済んだが、そのあとの読み直しに失敗したときは、そのことを添える
+const withReloadError = (done: string, reloadError: string | null): Notice =>
+  reloadError
+    ? { status: "error", message: `${done}。ただし、最新の内容を読み直せませんでした（${reloadError}）。画面を読み込み直してください` }
+    : { status: "success", message: done };
+
 const NoticeBox: React.FC<{ notice: Notice }> = ({ notice }) =>
   notice ? (
     <Alert status={notice.status}>
@@ -66,9 +72,14 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
     [tenantKey],
   );
 
-  // 保存や職員の追加のあとに読み直す
-  const load = useCallback(async () => {
-    setLoaded(await fetchTenant());
+  // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）
+  const load = useCallback(async (): Promise<string | null> => {
+    const result = await fetchTenant();
+    if (result.error) {
+      return result.error;
+    }
+    setLoaded(result);
+    return null;
   }, [fetchTenant]);
 
   useEffect(() => {
@@ -121,7 +132,7 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
 
 //<---- 基本の情報 ---->
 
-const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise<void> }> = ({ tenant, onSaved }) => {
+const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise<string | null> }> = ({ tenant, onSaved }) => {
   const [name, setName] = useState(tenant.name);
   const [userlistTitle, setUserlistTitle] = useState(tenant.userlistTitle);
   const [notice, setNotice] = useState<Notice>(null);
@@ -133,8 +144,7 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
     setNotice(null);
     try {
       await adminApi.put(adminTenantUrl(tenant.key), { tenant_name: name, userlist_title: userlistTitle });
-      await onSaved();
-      setNotice({ status: "success", message: "保存しました" });
+      setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
     }
@@ -183,16 +193,17 @@ const SubmissionUrlSection: React.FC<{ tenantKey: string }> = ({ tenantKey }) =>
     () => window.location.origin,
     () => "",
   );
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const url = origin ? `${origin}/t/${tenantKey}` : "";
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
+      setCopyState("copied");
     } catch {
-      setCopied(false);
+      // http の画面などでは、ブラウザがコピーを許さない
+      setCopyState("failed");
     }
   };
 
@@ -200,20 +211,24 @@ const SubmissionUrlSection: React.FC<{ tenantKey: string }> = ({ tenantKey }) =>
     <Stack spacing={3}>
       <Heading size={"md"}>提出先の URL（ウォレットに登録する）</Heading>
       <Flex alignItems={"center"} gap={4}>
-        <Code fontSize={"md"} px={2} py={1}>
+        <Code fontSize={"md"} px={2} py={1} userSelect={"all"}>
           {url}
         </Code>
         <Button size={"sm"} onClick={copy} isDisabled={!url}>
-          {copied ? "コピーしました" : "コピー"}
+          {copyState === "copied" ? "コピーしました" : "コピー"}
         </Button>
       </Flex>
+      {copyState === "failed" && <Box color={"status.danger"}>コピーできませんでした。URL を選んでコピーしてください。</Box>}
+      <Box fontSize={"sm"} color={"gray.600"}>
+        この画面を開いている URL から作ります。ウォレットの利用者が使う公開の URL で開いてください。
+      </Box>
     </Stack>
   );
 };
 
 //<---- 職員 ---->
 
-const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promise<void> }> = ({ tenant, onChanged }) => {
+const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promise<string | null> }> = ({ tenant, onChanged }) => {
   const [eppn, setEppn] = useState("");
   const [memo, setMemo] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
@@ -225,10 +240,9 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
     setNotice(null);
     try {
       await adminApi.post(adminTenantUrl(tenant.key, "staff"), { eppn, memo });
-      await onChanged();
       setEppn("");
       setMemo("");
-      setNotice({ status: "success", message: "職員を足しました" });
+      setNotice(withReloadError("職員を足しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
     }
@@ -243,8 +257,7 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
     setNotice(null);
     try {
       await adminApi.delete(adminTenantUrl(tenant.key, "staff"), { data: { eppn: target } });
-      await onChanged();
-      setNotice({ status: "success", message: "職員から外しました" });
+      setNotice(withReloadError("職員から外しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
     }
@@ -304,7 +317,7 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
 
 const StatusSection: React.FC<{
   tenant: AdminTenantDetail;
-  onChanged: () => Promise<void>;
+  onChanged: () => Promise<string | null>;
   onPurged: () => void;
 }> = ({ tenant, onChanged, onPurged }) => {
   const [notice, setNotice] = useState<Notice>(null);
@@ -326,8 +339,7 @@ const StatusSection: React.FC<{
     setNotice(null);
     try {
       await adminApi.put(adminTenantUrl(tenant.key, "status"), { status: next });
-      await onChanged();
-      setNotice({ status: "success", message: next === "inactive" ? "使わないにしました" : "使うに戻しました" });
+      setNotice(withReloadError(next === "inactive" ? "使わないにしました" : "使うに戻しました", await onChanged()));
     } catch (err) {
       setNotice({ status: "error", message: errorMessageOf(err) });
     }
@@ -368,7 +380,8 @@ const StatusSection: React.FC<{
       </Flex>
       <NoticeBox notice={notice} />
 
-      <Modal isOpen={purgeDialog.isOpen} onClose={purgeDialog.onClose}>
+      {/* 削除の送信中は閉じさせない（閉じても削除は進むので、結果が見えなくなる） */}
+      <Modal isOpen={purgeDialog.isOpen} onClose={purgeDialog.onClose} closeOnEsc={!busy} closeOnOverlayClick={!busy}>
         <ModalOverlay />
         <ModalContent>
           <ModalHeader>テナントを完全に削除</ModalHeader>
@@ -391,7 +404,7 @@ const StatusSection: React.FC<{
             </Stack>
           </ModalBody>
           <ModalFooter gap={3}>
-            <Button variant={"ghost"} onClick={purgeDialog.onClose}>
+            <Button variant={"ghost"} onClick={purgeDialog.onClose} isDisabled={busy}>
               やめる
             </Button>
             <Button colorScheme={"red"} onClick={purge} isDisabled={confirmKey !== tenant.key} isLoading={busy}>

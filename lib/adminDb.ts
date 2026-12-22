@@ -139,15 +139,28 @@ export const purgeTenant = async (tenantKey: string): Promise<PurgeResult> =>
 
 export type StaffChangeResult = "ok" | "not_found" | "duplicate";
 
-/** 職員を足す。完全に削除した・存在しないテナントは not_found、すでに登録された eppn は duplicate */
+/**
+ * 職員を足す。完全に削除した・存在しないテナントは not_found、すでに登録された eppn は duplicate。
+ * テナントの行を更新してロックしてから足す。完全に削除と同時に走っても、削除のあとに職員の行が残らないようにするため
+ * （完全に削除は、このトランザクションが終わるのを待ってから、職員を消す）
+ */
 export const addStaff = async (tenantKey: string, input: { eppn: string; memo: string }): Promise<StaffChangeResult> => {
-  const tenant = await prisma.tenants.findFirst({ where: { tenantKey, status: NOT_DELETED }, select: { tenantId: true } });
-  if (!tenant) {
-    return "not_found";
-  }
   try {
-    await prisma.staff.create({ data: { tenantId: tenant.tenantId, eppn: input.eppn, memo: input.memo } });
-    return "ok";
+    return await prisma.$transaction(async (tx) => {
+      const tenant = await tx.tenants.findFirst({ where: { tenantKey, status: NOT_DELETED }, select: { tenantId: true } });
+      if (!tenant) {
+        return "not_found";
+      }
+      const locked = await tx.tenants.updateMany({
+        where: { tenantId: tenant.tenantId, status: NOT_DELETED },
+        data: { updatedAt: new Date() },
+      });
+      if (locked.count === 0) {
+        return "not_found";
+      }
+      await tx.staff.create({ data: { tenantId: tenant.tenantId, eppn: input.eppn, memo: input.memo } });
+      return "ok";
+    });
   } catch (err) {
     if (isUniqueViolation(err)) {
       return "duplicate";

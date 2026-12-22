@@ -21,10 +21,10 @@ export const checkTenantFields = (body: unknown): Checked<{ name: string; userli
   return { value: { name, userlistTitle } };
 };
 
-// eppn の形は軽く確かめる（空白を含まず、@ の前後に文字がある）。学認・Orthros の eppn は「ID@スコープ」の形
-const EPPN_PATTERN = /^[^\s@]+@[^\s@]+$/;
+// eppn の形は軽く確かめる（空白と制御文字を含まず、@ の前後に文字がある）。学認・Orthros の eppn は「ID@スコープ」の形
+const EPPN_PATTERN = /^[^\s@\p{C}]+@[^\s@\p{C}]+$/u;
 
-/** eppn の形か（空白を含まず、@ の前後に文字があり、256 文字まで）。ログに出すので、改行などを含むものは通さない */
+/** eppn の形か（空白と制御文字を含まず、@ の前後に文字があり、256 文字まで）。ログに出すので、改行や制御文字を含むものは通さない */
 export const isEppn = (value: string): boolean => EPPN_PATTERN.test(value) && value.length <= MAX_TEXT;
 
 /** 職員の eppn（必須）とメモ（空でよい） */
