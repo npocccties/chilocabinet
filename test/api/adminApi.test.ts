@@ -216,7 +216,7 @@ describe("テナントの編集（/api/admin/tenants/[key]）", () => {
   });
 
   test("PUT で、テナント名が空なら 400", async () => {
-    const res = await call(tenantHandler, { key: "univ-a", method: "PUT", body: { tenant_name: "" } });
+    const res = await call(tenantHandler, { key: "univ-a", method: "PUT", body: { tenant_name: "", userlist_title: "", before } });
     expect(res.statusCode).toBe(400);
     expect(mockDb.updateTenant).not.toHaveBeenCalled();
   });
@@ -333,7 +333,7 @@ describe("職員（/api/admin/tenants/[key]/staff）", () => {
     const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn: "staff1@example.org" } });
     expect(res.statusCode).toBe(200);
     expect(mockDb.removeStaff).toHaveBeenCalledWith("univ-a", "staff1@example.org");
-    expect(loggerInfo).toHaveBeenCalledWith(`admin: remove staff key=univ-a staff=staff1@example.org eppn=${ADMIN}`);
+    expect(loggerInfo).toHaveBeenCalledWith(`admin: remove staff key=univ-a staff="staff1@example.org" eppn=${ADMIN}`);
   });
 
   test("DELETE で、登録されていない eppn は 404", async () => {
@@ -353,17 +353,23 @@ describe("職員（/api/admin/tenants/[key]/staff）", () => {
     ["空", ""],
     ["文字でない", 1],
     ["257 文字", "a".repeat(257)],
-    ["見えない書式の文字", "staff\u202e@example.org"],
   ])("DELETE で、eppn が%s なら 400", async (_label, eppn) => {
     const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn } });
     expect(res.statusCode).toBe(400);
     expect(mockDb.removeStaff).not.toHaveBeenCalled();
   });
 
-  test("DELETE で、eppn の形に合わないものは 400（ログに出さない）", async () => {
-    const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn: "x\ny" } });
-    expect(res.statusCode).toBe(400);
-    expect(mockDb.removeStaff).not.toHaveBeenCalled();
+  test.each([
+    ["改行", "x\ny", 'staff="x\\ny"'],
+    ["見えない書式の文字", "staff\u202e@example.org", 'staff="staff\u202e@example.org"'],
+  ])("DELETE で、%sを含む eppn（SQL で入れたもの）も消せ、ログには JSON の文字列として 1 行で出す", async (_label, eppn, logged) => {
+    mockDb.removeStaff.mockResolvedValue("ok");
+    const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn } });
+    expect(res.statusCode).toBe(200);
+    expect(mockDb.removeStaff).toHaveBeenCalledWith("univ-a", eppn);
+    const line = (loggerInfo as jest.Mock).mock.calls.map(([msg]) => msg).find((msg: string) => msg.startsWith("admin: remove staff"));
+    expect(line).toContain(logged);
+    expect(line).not.toContain("\n");
   });
 });
 

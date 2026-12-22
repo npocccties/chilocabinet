@@ -132,10 +132,13 @@ describe("isStaffEppnToRemove（職員から外す eppn）", () => {
     ["空", ""],
     ["文字でない", null],
     ["257 文字", "a".repeat(257)],
-    ["改行", "staff1@example.org\nforged"],
-    ["向きを変える記号", "staff\u202e@example.org"],
   ])("%s は通さない", (_label, value) => {
     expect(isStaffEppnToRemove(value)).toBe(false);
+  });
+
+  test("改行や見えない書式の文字を含む値も、そのまま通す（SQL で入れた eppn を外せるように）", () => {
+    expect(isStaffEppnToRemove("staff1@example.org\nforged")).toBe(true);
+    expect(isStaffEppnToRemove("staff\u202e@example.org")).toBe(true);
   });
 });
 
@@ -188,5 +191,23 @@ describe("checkTopLinkGroups（トップの追加項目）", () => {
       links: Array.from({ length: 20 }, () => ({ label: "b", url: longUrl })),
     }));
     expect(checkTopLinkGroups(groups)).toHaveProperty("value");
+  });
+});
+
+describe("見える文字のない名前・見出し・リンクのテキスト", () => {
+  test.each([
+    ["ハングルの埋め字", "\u3164"],
+    ["ハングルの初声の埋め字", "\u115f"],
+    ["結合書記素ジョイナー", "\u034f"],
+    ["異体字セレクタ", "\ufe0f"],
+    ["点字の空白", "\u2800"],
+  ])("%s だけのテナント名・見出し・リンクのテキストは、空として断る", (_label, invisible) => {
+    expect(checkTenantFields({ tenant_name: invisible })).toEqual({ message: "テナント名を入力してください" });
+    expect(checkTopLinkGroups([{ heading: invisible, links: [{ label: "a", url: "https://a.example.org/" }] }])).toHaveProperty("message");
+    expect(checkTopLinkGroups([{ heading: "a", links: [{ label: invisible, url: "https://a.example.org/" }] }])).toHaveProperty("message");
+  });
+
+  test("見える文字があれば、見えない文字が混じっていても通す（\\p{Cf} などは別に断る）", () => {
+    expect(checkTenantFields({ tenant_name: "A\u3164大学" })).toHaveProperty("value");
   });
 });

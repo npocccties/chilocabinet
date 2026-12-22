@@ -101,8 +101,9 @@ describe("findTenantForAdmin のトップの追加項目", () => {
 
     await expect(findTenantForAdmin("univ-a")).resolves.toMatchObject({ topLinks: topLinkGroups });
     const select = mockPrisma.tenants.findFirst.mock.calls[0][0].select.topLinkGroups;
-    expect(select.orderBy).toEqual({ sortOrder: "asc" });
-    expect(select.select.links.orderBy).toEqual({ sortOrder: "asc" });
+    // 並び順が同じ行でも毎回同じ順になるよう、ID を第 2 の並び順にする
+    expect(select.orderBy).toEqual([{ sortOrder: "asc" }, { groupId: "asc" }]);
+    expect(select.select.links.orderBy).toEqual([{ sortOrder: "asc" }, { linkId: "asc" }]);
   });
 });
 
@@ -199,6 +200,7 @@ describe("purgeTenant", () => {
 
     await purgeTenant("univ-a");
     expect(mockPrisma.$transaction.mock.calls[0][1]).toEqual({ timeout: PURGE_TIMEOUT_MS });
+    expect(PURGE_TIMEOUT_MS).toBeGreaterThan(5_000);
   });
 
   test("使うテナントは消さない（状態を条件にして deleted にするので、調べたあとに戻されても消さない）", async () => {
@@ -246,6 +248,8 @@ describe("addStaff と removeStaff", () => {
 
     await expect(addStaff("univ-a", { eppn: "new@example.org", memo: "教務課" })).resolves.toBe("ok");
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    // 完全に削除の終わりを待っても打ち切られない長さにする
+    expect(mockPrisma.$transaction.mock.calls[0][1]).toEqual({ timeout: TENANT_WRITE_TIMEOUT_MS });
     expect(mockPrisma.staff.create).toHaveBeenCalledWith({ data: { tenantId: 7, eppn: "new@example.org", memo: "教務課" } });
   });
 
