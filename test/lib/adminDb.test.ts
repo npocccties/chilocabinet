@@ -171,6 +171,12 @@ describe("purgeTenant", () => {
 });
 
 describe("addStaff と removeStaff", () => {
+  // addStaff はトランザクションの中で動く。この中の問い合わせは、差し替えた prisma をそのまま使う
+  beforeEach(() => {
+    mockPrisma.$transaction.mockImplementation(async (fn: (t: typeof mockPrisma) => unknown) => fn(mockPrisma));
+    mockPrisma.tenants.updateMany.mockResolvedValue({ count: 1 });
+  });
+
   test("完全に削除した・存在しないテナントには足さない", async () => {
     mockPrisma.tenants.findFirst.mockResolvedValue(null);
 
@@ -184,7 +190,25 @@ describe("addStaff と removeStaff", () => {
     mockPrisma.staff.create.mockResolvedValue({});
 
     await expect(addStaff("univ-a", { eppn: "new@example.org", memo: "教務課" })).resolves.toBe("ok");
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
     expect(mockPrisma.staff.create).toHaveBeenCalledWith({ data: { tenantId: 7, eppn: "new@example.org", memo: "教務課" } });
+  });
+
+  test("足す前に、完全に削除していないことを条件にテナントの行を更新してロックする（完全に削除と同時に走っても、職員の行を残さない）", async () => {
+    mockPrisma.tenants.findFirst.mockResolvedValue({ tenantId: 7 });
+    mockPrisma.staff.create.mockResolvedValue({});
+
+    await addStaff("univ-a", { eppn: "new@example.org", memo: "" });
+    expect(mockPrisma.tenants.updateMany.mock.calls[0][0].where).toEqual({ tenantId: 7, status: NOT_DELETED });
+    expect(mockPrisma.tenants.updateMany.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.staff.create.mock.invocationCallOrder[0]);
+  });
+
+  test("ロックするときにテナントが完全に削除されていたら、足さない", async () => {
+    mockPrisma.tenants.findFirst.mockResolvedValue({ tenantId: 7 });
+    mockPrisma.tenants.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(addStaff("univ-a", { eppn: "new@example.org", memo: "" })).resolves.toBe("not_found");
+    expect(mockPrisma.staff.create).not.toHaveBeenCalled();
   });
 
   test("すでに登録された eppn は duplicate", async () => {
