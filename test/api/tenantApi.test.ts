@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from "next";
 import { createRequest, createResponse } from "node-mocks-http";
 
 import { withTenantApi } from "@/lib/auth";
+import { DB_TIMEOUT_MESSAGE } from "@/lib/dbTimeout";
 import { handleSubmissionBadge } from "@/lib/submissionBadge";
 import * as tenantDb from "@/lib/tenantDb";
 import exportHandler from "@/pages/api/t/[key]/v1/badges/export";
@@ -9,6 +10,7 @@ import badgesHandler from "@/pages/api/t/[key]/v1/badges/index";
 import learnersHandler from "@/pages/api/t/[key]/v1/learners";
 import submissionHandler from "@/pages/api/t/[key]/v1/submission_badge";
 import topLinksHandler from "@/pages/api/t/[key]/v1/top-links";
+import { dbError } from "@/test/helpers/dbError";
 import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
 jest.mock("@/lib/logger", () => ({
@@ -115,6 +117,28 @@ describe("withTenantApi（テナントの API の入口）", () => {
 
     expect(res.statusCode).toBe(500);
     expect(JSON.stringify(res._getJSONData())).not.toContain("secret");
+  });
+
+  test("DB の待ちの時間切れは、もう一度試すよう伝える 503", async () => {
+    inner.mockRejectedValue(dbError("P2010", "55P03"));
+
+    const res = await call(guarded, { key: "univ-a", eppn: "staff1@example.org" });
+
+    expect(res.statusCode).toBe(503);
+    expect(res._getJSONData()).toEqual({ error: { errorMessage: DB_TIMEOUT_MESSAGE } });
+  });
+
+  test.each([
+    ["時間切れなら 503", dbError("P2039", "57014"), 503],
+    ["ほかの失敗なら 500", new Error("db password=secret"), 500],
+  ])("権限を調べる途中で DB が失敗したときも、%s を JSON で返し、ハンドラーを呼ばない", async (_label, err, status) => {
+    mockDb.findActiveTenantsOfStaff.mockRejectedValue(err);
+
+    const res = await call(guarded, { key: "univ-a", eppn: "staff1@example.org" });
+
+    expect(res.statusCode).toBe(status);
+    expect(res._getJSONData().error.errorMessage).not.toContain("secret");
+    expect(inner).not.toHaveBeenCalled();
   });
 });
 
