@@ -361,15 +361,23 @@ describe("職員（/api/admin/tenants/[key]/staff）", () => {
 
   test.each([
     ["改行", "x\ny", 'staff="x\\ny"'],
-    ["見えない書式の文字", "staff\u202e@example.org", 'staff="staff\u202e@example.org"'],
-  ])("DELETE で、%sを含む eppn（SQL で入れたもの）も消せ、ログには JSON の文字列として 1 行で出す", async (_label, eppn, logged) => {
+    ["向きを変える記号", "staff\u202e@example.org", String.raw`staff="staff\u202e@example.org"`],
+    ["行の区切り", "x\u2028y", String.raw`staff="x\u2028y"`],
+    ["DEL", "x\u007fy", String.raw`staff="x\u007fy"`],
+  ])("DELETE で、%sを含む eppn（SQL で入れたもの）も消せ、ログには 1 行の JSON の文字列として置き換えて出す", async (_label, eppn, logged) => {
     mockDb.removeStaff.mockResolvedValue("ok");
     const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn } });
     expect(res.statusCode).toBe(200);
     expect(mockDb.removeStaff).toHaveBeenCalledWith("univ-a", eppn);
     const line = (loggerInfo as jest.Mock).mock.calls.map(([msg]) => msg).find((msg: string) => msg.startsWith("admin: remove staff"));
     expect(line).toContain(logged);
-    expect(line).not.toContain("\n");
+    expect(line).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+  });
+
+  test("DELETE で、NUL を含む eppn は 400 で、DB に渡さない", async () => {
+    const res = await call(staffHandler, { key: "univ-a", method: "DELETE", body: { eppn: "a\u0000" } });
+    expect(res.statusCode).toBe(400);
+    expect(mockDb.removeStaff).not.toHaveBeenCalled();
   });
 });
 

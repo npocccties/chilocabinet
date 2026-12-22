@@ -4,6 +4,7 @@ import {
   checkTenantUpdate,
   checkTopLinkGroups,
   isEppn,
+  forLog,
   isStaffEppnToRemove,
 } from "@/lib/adminInput";
 import { isNewTenantKey, isTenantKey, RESERVED_TENANT_KEYS } from "@/lib/tenantKey";
@@ -117,6 +118,8 @@ describe("checkTenantUpdate（テナント名と学習者一覧のタイトル�
     ["変える前の値がない", { tenant_name: "A 大学", userlist_title: "" }],
     ["変える前のタイトルがない", { tenant_name: "A 大学", userlist_title: "", before: { tenant_name: "A 大学" } }],
     ["新しいテナント名に見えない文字", { tenant_name: "\u200b", userlist_title: "", before }],
+    ["変える前のテナント名に NUL", { tenant_name: "A 大学", userlist_title: "", before: { ...before, tenant_name: "A\u0000" } }],
+    ["変える前のタイトルに NUL", { tenant_name: "A 大学", userlist_title: "", before: { ...before, userlist_title: "\u0000" } }],
   ])("%s なら断る", (_label, body) => {
     expect(checkTenantUpdate(body)).toHaveProperty("message");
   });
@@ -134,6 +137,10 @@ describe("isStaffEppnToRemove（職員から外す eppn）", () => {
     ["257 文字", "a".repeat(257)],
   ])("%s は通さない", (_label, value) => {
     expect(isStaffEppnToRemove(value)).toBe(false);
+  });
+
+  test("NUL を含む値は通さない（DB に入らないので、DB に渡さずに断る）", () => {
+    expect(isStaffEppnToRemove("staff\u0000@example.org")).toBe(false);
   });
 
   test("改行や見えない書式の文字を含む値も、そのまま通す（SQL で入れた eppn を外せるように）", () => {
@@ -177,20 +184,31 @@ describe("checkTopLinkGroups（トップの追加項目）", () => {
     ["URL にホストがない", [{ heading: "単位連携", links: [{ ...link, url: "https://" }] }]],
     ["URL に空白", [{ heading: "単位連携", links: [{ ...link, url: "https://cabinet.example.org/a b" }] }]],
     ["URL が 2049 文字", [{ heading: "単位連携", links: [{ ...link, url: `https://cabinet.example.org/${"a".repeat(2021)}` }] }]],
-    ["見出しが 21 個", Array.from({ length: 21 }, () => ({ heading: "a", links: [link] }))],
-    ["リンクが 21 個", [{ heading: "単位連携", links: Array.from({ length: 21 }, () => link) }]],
+    ["見出しが 11 個", Array.from({ length: 11 }, () => ({ heading: "a", links: [link] }))],
+    ["リンクが 11 個", [{ heading: "単位連携", links: Array.from({ length: 11 }, () => link) }]],
   ])("%s なら断る", (_label, value) => {
     expect(checkTopLinkGroups(value)).toHaveProperty("message");
   });
 
-  test("見出し 20 個、リンク 20 個、URL 2048 文字までは通す", () => {
+  test("見出し 10 個、リンク 10 個、URL 2048 文字までは通す", () => {
     const longUrl = `https://cabinet.example.org/${"a".repeat(2020)}`;
     expect(longUrl).toHaveLength(2048);
-    const groups = Array.from({ length: 20 }, () => ({
+    const groups = Array.from({ length: 10 }, () => ({
       heading: "a",
-      links: Array.from({ length: 20 }, () => ({ label: "b", url: longUrl })),
+      links: Array.from({ length: 10 }, () => ({ label: "b", url: longUrl })),
     }));
     expect(checkTopLinkGroups(groups)).toHaveProperty("value");
+  });
+
+  test("上限いっぱいの追加項目でも、保存の本文（新しい内容と変える前の内容）が 1MB（Next と nginx の既定の上限）に収まる", () => {
+    // 文字数の上限いっぱいの見出し・テキスト（UTF-8 で 3 バイトの文字）と URL
+    const groups = Array.from({ length: 10 }, () => ({
+      heading: "あ".repeat(256),
+      links: Array.from({ length: 10 }, () => ({ label: "あ".repeat(256), url: `https://cabinet.example.org/${"a".repeat(2020)}` })),
+    }));
+    expect(checkTopLinkGroups(groups)).toHaveProperty("value");
+    const body = JSON.stringify({ groups, before: groups });
+    expect(Buffer.byteLength(body, "utf8")).toBeLessThan(1024 * 1024);
   });
 });
 
@@ -209,5 +227,17 @@ describe("見える文字のない名前・見出し・リンクのテキスト"
 
   test("見える文字があれば、見えない文字が混じっていても通す（\\p{Cf} などは別に断る）", () => {
     expect(checkTenantFields({ tenant_name: "A\u3164大学" })).toHaveProperty("value");
+  });
+});
+
+describe("forLog（利用者が送った値をログに出す形）", () => {
+  test("JSON の文字列にし、改行・向きを変える記号・行の区切り・DEL・C1 制御文字・ゼロ幅の空白も \\uXXXX にする", () => {
+    expect(forLog("a\nb\u202ec\u2028d\u007fe\u0085f\u200bg")).toBe(
+      String.raw`"a\nb\u202ec\u2028d\u007fe\u0085f\u200bg"`,
+    );
+  });
+
+  test("ふつうの文字（日本語を含む）と引用符は、JSON の文字列として出す", () => {
+    expect(forLog('staff1@example.org "教務"')).toBe(String.raw`"staff1@example.org \"教務\""`);
   });
 });
