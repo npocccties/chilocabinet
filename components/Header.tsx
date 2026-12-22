@@ -14,9 +14,10 @@ type Props = {
   // テナントの画面のときだけ渡す
   tenant?: PageTenant;
   tenantCount?: number;
+  isSystemAdmin?: boolean;
 };
 
-export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0 }) => {
+export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, isSystemAdmin = false }) => {
 
   const [appStatePage] = useAppState_Page();
 
@@ -104,6 +105,18 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0 }) 
           ) : (
             <Box style={StyleHeaderSelectorOff}>
               <Link as={NextLink} href="/">テナントを切り替える</Link>
+            </Box>
+          )
+        )}
+        {isSystemAdmin && (
+          // システム管理者の画面へ。通信中は押せない見た目にする
+          appStatePage.lock ? (
+            <Box style={StyleHeaderSelectorOff} color={"gray.500"} aria-disabled="true">
+              管理画面へ
+            </Box>
+          ) : (
+            <Box style={StyleHeaderSelectorOff}>
+              <Link as={NextLink} href="/admin">管理画面へ</Link>
             </Box>
           )
         )}

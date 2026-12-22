@@ -24,7 +24,7 @@ let mountSeq = 0;
  * テナントの画面の共通の枠。URL を移ったときに、画面の状態を、その URL の画面にそろえる。
  * 画面の切り替えは URL の移動で行い、画面の状態は、通信中の操作の止め（lock）とダイアログのために使う。
  */
-export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, page, header, param = null, children }) => {
+export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, isSystemAdmin, page, header, param = null, children }) => {
   const [statePage, setStatePage] = useAppState_Page();
   const routeId = `${tenant.key}|${page}|${param ?? ""}`;
   const [mountId] = useState(() => ++mountSeq);
@@ -57,7 +57,7 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, pa
 
   return (
     <TenantContext.Provider value={tenant}>
-      <Layout maxW="container.xl" loginUser={loginUser} tenant={tenant} tenantCount={tenantCount}>
+      <Layout maxW="container.xl" loginUser={loginUser} tenant={tenant} tenantCount={tenantCount} isSystemAdmin={isSystemAdmin}>
         {/* 画面の状態をこの URL にそろえるまでは、前の画面（前のテナント）のデータを出さない */}
         {/* URL ごとに部品を作り直し、部品の中の状態（選んだ行など）を持ち越さない */}
         {statePage.route === routeToken && <React.Fragment key={`content:${routeId}`}>{children}</React.Fragment>}
