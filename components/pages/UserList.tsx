@@ -266,7 +266,7 @@ export const UserList = () => {
       >
         <Box fontWeight={"bold"} fontSize={"22px"}>
           {/* タイトルはテナントの設定から出す（空なら付けない） */}
-          {tenant.userlistTitle ? `${tenant.userlistTitle}\u3000学習者一覧` : "学習者一覧"}
+          {tenant.userlistTitle ? `${tenant.userlistTitle}\u3000学習者の設定` : "学習者の設定"}
         </Box>
 
         { showUploadCsv == false ? (<></>) : (
@@ -310,7 +310,7 @@ export const UserList = () => {
           <Flex direction={"row"} alignItems={"center"} gap={"16pt"}>
             <Box color={"primary.700"} textDecoration={"underline"}>
               <Link _hover={{fontWeight: "bold"}} onClick={() => router.push(tenantPageUrl(tenant, "learners/unregistered"))}>
-                ※提出済みバッジ内に学習者一覧に登録のないIDがあります
+                ※提出済みバッジ内に、学習者として登録されていないIDがあります
               </Link>
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"} h={"22px"} m={"8px"} 
@@ -323,12 +323,12 @@ export const UserList = () => {
         { showTableNotApp == false ? (<></>) : (
           <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
             <Box>
-              バッジが提出済みですが、学習者登録がなされていないIDです
+              バッジが提出されていますが、学習者として登録されていないIDです
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"}
               onClick={() => router.push(tenantPageUrl(tenant, "learners"))}
             >
-              学習者一覧に戻る
+              学習者の設定に戻る
             </Button>
           </Flex>            
         )}

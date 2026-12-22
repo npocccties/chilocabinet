@@ -381,7 +381,7 @@ export const BadgeUserList = () => {
         { //タイトル表示
           statePage.page != AppPage.BadgeUserList ? (<></> ) :
           <Box fontWeight={"bold"} fontSize={"22px"}>
-            {"バッジ提出者一覧"}
+            {"提出者一覧"}
           </Box>
         }
 
@@ -395,7 +395,7 @@ export const BadgeUserList = () => {
           <Flex direction={"row"} alignItems={"center"} gap={"12pt"}>
             <Box color={"primary.700"} textDecoration={"underline"}>
               <Link _hover={{fontWeight: "bold"}} onClick={() => setStatePage({...statePage, page: AppPage.BadgeUserListNotApp})}>
-                ※提出済みバッジ内に学習者一覧に登録のないIDがあります 
+                ※提出済みバッジ内に、学習者として登録されていないIDがあります 
               </Link>
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"} h={"22px"} my={"8px"} 
@@ -412,7 +412,7 @@ export const BadgeUserList = () => {
             <Button colorScheme={"gray"} fontSize={"12px"}
               onClick={() => router.push(tenantPageUrl(tenant, "badges"))}
             >
-             戻る
+             バッジ提出状況の確認に戻る
             </Button>
             { showTable == false ? <></> :
               <>
@@ -430,12 +430,12 @@ export const BadgeUserList = () => {
           showTableNotApp == false ? (<></>) : (
           <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
             <Box>
-              バッジが提出済みですが、学習者登録がなされていないIDです
+              バッジが提出されていますが、学習者として登録されていないIDです
             </Box>
             <Button colorScheme={"gray"} fontSize={"12px"}
               onClick={() => setStatePage({...statePage, page: AppPage.BadgeUserList})}
             >
-              バッジ提出者一覧に戻る
+              提出者一覧に戻る
             </Button>
           </Flex>
         )}

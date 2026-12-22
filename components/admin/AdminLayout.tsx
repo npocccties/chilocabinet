@@ -17,7 +17,7 @@ export const AdminLayout: React.FC<Props> = ({ loginUser, hasStaffTenants, child
     <Box as="header" position={"fixed"} w={"100%"} zIndex={1000}>
       <Flex h={"48px"} alignItems={"center"} gap={"40px"} backgroundColor={"basic.black"} color={"basic.white"} px={4}>
         <Link as={NextLink} href="/admin" fontWeight={"bold"} fontSize={"16px"} color={"primary.500"}>
-          バッジキャビネット 管理
+          CHiLO-Cabinet 管理
         </Link>
         <Spacer />
         {hasStaffTenants && (

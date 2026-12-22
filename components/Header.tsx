@@ -80,17 +80,17 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
       >
         {tenant ? (
           <>
-            {menuItem("バッジキャビネット", AppHeader.TopPage, tenantPageUrl(tenant))}
+            {menuItem("CHiLO-Cabinet", AppHeader.TopPage, tenantPageUrl(tenant))}
             <Box fontSize={"14px"}>{tenant.name}</Box>
           </>
         ) : (
           <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
-            バッジキャビネット
+            CHiLO-Cabinet
           </Box>
         )}
         <Spacer />
-        {tenant && menuItem("学習者一覧", AppHeader.UserList, tenantPageUrl(tenant, "learners"))}
-        {tenant && menuItem("提出バッジ一覧", AppHeader.BadgeList, tenantPageUrl(tenant, "badges"))}
+        {tenant && menuItem("学習者の設定", AppHeader.UserList, tenantPageUrl(tenant, "learners"))}
+        {tenant && menuItem("バッジ提出状況の確認", AppHeader.BadgeList, tenantPageUrl(tenant, "badges"))}
         <Box style={StyleHeaderSelectorOff}>
           <Link href={process.env.NEXT_PUBLIC_HELP_LINK} isExternal>
             ヘルプ<ExternalLinkIcon/>

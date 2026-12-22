@@ -126,9 +126,9 @@ export const Dialog = () => {
   }
 
   if(stateDialog.type == 4) {
-    title = "学習者一覧登録";
-    msg = "学習者一覧をCSVファイルから登録します。" +
-      "この操作を行うと現在登録してある学習者一覧は削除されます。" +
+    title = "学習者の登録";
+    msg = "学習者をCSVファイルから登録します。" +
+      "この操作を行うと現在登録してある学習者は削除されます。" +
       "実行してよろしいですか。";
     button1 = "キャンセル";
     button2 = "OK";
@@ -136,7 +136,7 @@ export const Dialog = () => {
  
   if(stateDialog.type == 5) {
     title = "確認";
-    msg = "学習者一覧を更新しました";
+    msg = "学習者を更新しました";
     button1 = null;
     button2 = null;
     useCloseButton = true;

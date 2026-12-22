@@ -56,7 +56,7 @@ const NewTenant: NextPage<AdminPageProps> = (props) => {
           <FormControl>
             <FormLabel>学習者一覧のタイトル</FormLabel>
             <Input value={userlistTitle} onChange={(e) => setUserlistTitle(e.target.value)} maxLength={256} />
-            <FormHelperText>空なら、学習者一覧の見出しにタイトルを付けません。</FormHelperText>
+            <FormHelperText>「学習者の設定」の画面の見出しの前に付けます。空なら付けません。</FormHelperText>
           </FormControl>
           {error && (
             <Alert status="error">
