@@ -1,7 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
-import { LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from "@/lib/dbTimeout";
+import { LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS, TRANSACTION_TIMEOUT_MS } from "@/lib/dbTimeout";
 
 // Prisma 7 から、DB への接続はドライバーのアダプター（pg）を通す。接続先は環境変数 DATABASE_URL。
 // pg は接続先が渡されないと PGHOST などや localhost に黙ってつなぐので、未設定なら止める（Prisma 5 と同じく失敗させる）。
@@ -20,6 +20,7 @@ const prisma = new PrismaClient({
     lock_timeout: LOCK_TIMEOUT_MS,
     statement_timeout: STATEMENT_TIMEOUT_MS,
   }),
+  transactionOptions: { timeout: TRANSACTION_TIMEOUT_MS },
   log: ["query", "error", "info", "warn"],
 });
 
