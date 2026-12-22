@@ -170,6 +170,13 @@ describe("checkTopLinkGroups（トップの追加項目）", () => {
     expect(checkTopLinkGroups([])).toEqual({ value: [] });
   });
 
+  test("URL に日本語などの ASCII でない文字があれば断り、パーセントエンコードした形は通す", () => {
+    const withUrl = (url: string) => [{ heading: "単位連携", links: [{ label: "手引き", url }] }];
+    expect(checkTopLinkGroups(withUrl("https://cabinet.example.org/手引き"))).toHaveProperty("message");
+    expect(checkTopLinkGroups(withUrl("https://キャビネット.example.org/"))).toHaveProperty("message");
+    expect(checkTopLinkGroups(withUrl("https://cabinet.example.org/%E6%89%8B%E5%BC%95%E3%81%8D"))).toHaveProperty("value");
+  });
+
   test.each([
     ["並びでない", { heading: "a" }],
     ["見出しが空", [{ heading: " ", links: [link] }]],

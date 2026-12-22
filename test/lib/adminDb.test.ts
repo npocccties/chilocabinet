@@ -372,6 +372,28 @@ describe("replaceTopLinks", () => {
     expect(tx.topLinkGroups.create).not.toHaveBeenCalled();
   });
 
+  test("変える前の内容の形が崩れていても（文字列でない値）、例外にせず conflict で、書かない", async () => {
+    const before = [{ heading: { toString: 1, valueOf: 1 }, links: [{ label: null, url: 1 }] }];
+    await expect(replaceTopLinks("univ-a", { groups, before })).resolves.toBe("conflict");
+    expect(tx.topLinkGroups.deleteMany).not.toHaveBeenCalled();
+  });
+
+  test("リンクの順だけが違っても conflict", async () => {
+    const twoLinks = [
+      {
+        heading: "単位連携",
+        links: [
+          { label: "キャビネット", url: "https://cabinet.example.org/" },
+          { label: "手引き", url: "https://guide.example.org/" },
+        ],
+      },
+    ];
+    tx.topLinkGroups.findMany.mockResolvedValue(twoLinks);
+    const reversed = [{ ...twoLinks[0], links: [...twoLinks[0].links].reverse() }];
+    await expect(replaceTopLinks("univ-a", { groups, before: reversed })).resolves.toBe("conflict");
+    expect(tx.topLinkGroups.deleteMany).not.toHaveBeenCalled();
+  });
+
   test("完全に削除した・存在しないテナントは not_found で、書かない", async () => {
     tx.$queryRaw.mockResolvedValue([]);
 
