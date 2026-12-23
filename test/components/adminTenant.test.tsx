@@ -79,3 +79,15 @@ test.each([
   await screen.findByText(/失敗の理由/);
   expect(screen.queryByText(/運用の手順書の方法で消してください/) !== null).toBe(guided);
 });
+
+test("完全に削除が nginx の時間切れ（504）になったら、結果を確かめることと、画面から消せないことがあると伝える", async () => {
+  get.mockResolvedValue(loaded());
+  del.mockRejectedValue(httpError(504, "<html></html>"));
+  await open();
+
+  fireEvent.click(screen.getByRole("button", { name: "完全に削除" }));
+  fireEvent.change(await screen.findByLabelText("確かめのため、キーを入力してください"), { target: { value: "univ-a" } });
+  fireEvent.click(screen.getByRole("button", { name: "完全に削除する" }));
+
+  expect(await screen.findByText(/結果を確かめてください。.*運用の手順書の方法で消してください/)).toBeTruthy();
+});

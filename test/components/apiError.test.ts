@@ -1,4 +1,4 @@
-import { errorMessageOf } from "@/components/apiError";
+import { errorMessageOf, writeFailureOf } from "@/components/apiError";
 
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error("x"), { isAxiosError: true, response: { status, data } });
@@ -25,5 +25,22 @@ describe("errorMessageOf（API の失敗から画面に出す文を取り出す�
 
   test("サーバーに届かない", () => {
     expect(errorMessageOf(Object.assign(new Error("Network Error"), { isAxiosError: true }))).toBe("サーバーにつながりませんでした");
+  });
+});
+
+describe("writeFailureOf（書き込みに失敗したときの文）", () => {
+  test("サーバーが断ったときは、できなかったことと理由を出す", () => {
+    expect(writeFailureOf("全て削除できませんでした", httpError(503, { error: { errorMessage: "時間内に終わりませんでした" } }))).toBe(
+      "全て削除できませんでした。時間内に終わりませんでした。",
+    );
+  });
+
+  test.each([
+    ["nginx の時間切れ（504）", httpError(504, "<html></html>")],
+    ["送ったあとで通信が切れた", Object.assign(new Error("Network Error"), { isAxiosError: true })],
+  ])("%s ときは、できなかったとは言い切らず、結果を確かめるよう伝える", (_label, err) => {
+    const message = writeFailureOf("全て削除できませんでした", err);
+    expect(message).not.toContain("できませんでした");
+    expect(message).toContain("結果を確かめてください");
   });
 });
