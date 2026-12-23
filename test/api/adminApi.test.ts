@@ -130,13 +130,14 @@ describe("withSystemAdminApi（システム管理者の API の入口）", () =>
   });
 
   test.each([
-    ["時間切れなら 503", dbError("P2039", "57014"), 503],
-    ["ほかの失敗なら 500", new Error("connection refused: db secret"), 500],
-  ])("権限を調べる途中で DB が失敗したときも、%s を JSON で返す", async (_label, err, status) => {
+    ["時間切れなら 503", dbError("P2039", "57014"), 503, DB_TIMEOUT_MESSAGE],
+    ["ほかの失敗なら 500", new Error("connection refused: db secret"), 500, "サーバーで問題が起きました"],
+  ])("権限を調べる途中で DB が失敗したときも、%s を JSON で返す", async (_label, err, status, message) => {
     jest.mocked(findActiveTenantsOfStaff).mockRejectedValueOnce(err);
     const res = await call(tenantsHandler, {});
     expect(res.statusCode).toBe(status);
-    expect(res._getJSONData().error.errorMessage).not.toContain("secret");
+    // 例外の中身（secret）は返さず、決まった文だけを返す
+    expect(res._getJSONData()).toEqual({ error: { errorMessage: message } });
     expect(mockDb.listTenantsForAdmin).not.toHaveBeenCalled();
   });
 });
