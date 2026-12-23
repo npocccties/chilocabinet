@@ -4,7 +4,7 @@ import { type MRT_RowSelectionState } from 'material-react-table';
 import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
-import { LOAD_TIMEOUT_MS, errorMessageOf } from "@/components/apiError";
+import { LOAD_TIMEOUT_MS, errorMessageOf, writeFailureOf } from "@/components/apiError";
 import { DataTable } from "@/components/DataTable";
 import { LoadFailure } from "@/components/LoadFailure";
 import { saveSubmitterCsv } from "@/components/submitterCsv";
@@ -159,7 +159,7 @@ export const BadgeList = () => {
         console.log(err.response == null ? err : err.response.data);
         console.log("DBクリア失敗");
 
-        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: `全て削除できませんでした。${errorMessageOf(err)}。`});
+        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("全て削除できませんでした", err)});
         setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
       });
     }
@@ -203,8 +203,13 @@ export const BadgeList = () => {
       .then((resp) => {
         if(resp.data.exportData != null && resp.data.exportData.length > 0) {
           // サーバーではもう書き出した日時が付いているので、別の画面へ移っていても、ファイルは保存する
-          saveSubmitterCsv(resp.data.exportData, csvExportFormData);
+          const saved = saveSubmitterCsv(resp.data.exportData, csvExportFormData);
           if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
+          if (!saved) {
+            setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "CSVのファイルを保存できませんでした。もう一度ダウンロードしてください。"});
+            setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
+            return;
+          }
           setStatePage({...statePage, event: null, lock: false});
         }
         else {
@@ -217,7 +222,7 @@ export const BadgeList = () => {
         if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data);
-        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: `CSVを書き出せませんでした。${errorMessageOf(err)}。`});
+        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("CSVを書き出せませんでした", err)});
         setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
       });
     }

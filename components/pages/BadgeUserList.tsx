@@ -3,7 +3,7 @@ import axios from "axios";
 import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
-import { LOAD_TIMEOUT_MS, errorMessageOf } from "@/components/apiError";
+import { LOAD_TIMEOUT_MS, errorMessageOf, writeFailureOf } from "@/components/apiError";
 import { DataTable } from "@/components/DataTable";
 import { LoadFailure } from "@/components/LoadFailure";
 import { saveSubmitterCsv } from "@/components/submitterCsv";
@@ -165,8 +165,13 @@ export const BadgeUserList = () => {
       .then((resp) => {
         if(resp.data.exportData != null && resp.data.exportData.length > 0) {
           // サーバーではもう書き出した日時が付いているので、別の画面へ移っていても、ファイルは保存する
-          saveSubmitterCsv(resp.data.exportData, csvExportFormData);
+          const saved = saveSubmitterCsv(resp.data.exportData, csvExportFormData);
           if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
+          if (!saved) {
+            setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "CSVのファイルを保存できませんでした。もう一度ダウンロードしてください。"});
+            setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
+            return;
+          }
           setStatePage({...statePage, event: AppEvent.OpenPage, lock: true});
         }
         else {
@@ -179,7 +184,7 @@ export const BadgeUserList = () => {
         if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data); 
-        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: `CSVを書き出せませんでした。${errorMessageOf(err)}。`});
+        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("CSVを書き出せませんでした", err)});
         setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
       });
     }
@@ -407,6 +412,7 @@ export const BadgeUserList = () => {
               { minSize: 180, header: 'CSVファイル未出力', accessorKey: 'downloaded', enableGlobalFilter: false, enableColumnFilter: false, enableFilterMatchHighlighting : false },
             ]}
             data={tableData == null ? [] : tableData}
+            enableGlobalFilterModes
           />
         )}
 
@@ -417,6 +423,7 @@ export const BadgeUserList = () => {
               { minSize: 120, size: 120, header: '提出日', accessorKey: 'submittedDate' },
             ]}
             data={tableDataNotApp == null ? [] : tableDataNotApp}
+            enableGlobalFilterModes
           />
         )}
 

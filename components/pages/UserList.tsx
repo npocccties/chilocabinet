@@ -3,7 +3,7 @@ import axios from "axios";
 import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
-import { LOAD_TIMEOUT_MS, errorMessageOf } from "@/components/apiError";
+import { LOAD_TIMEOUT_MS, errorMessageOf, writeFailureOf } from "@/components/apiError";
 import { DataTable } from "@/components/DataTable";
 import { LoadFailure } from "@/components/LoadFailure";
 import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
@@ -364,6 +364,7 @@ export const UserList = () => {
               { minSize: 120, size: 120, header: '提出日', accessorKey: 'submittedAt' },
             ]}
             data={tableDataNotApp == null ? [] : tableDataNotApp}
+            enableGlobalFilterModes
           />
         )}
       </Flex>
@@ -543,7 +544,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
       exp: error,
     };
 
-    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: `学習者の登録を更新できませんでした。${errorMessageOf(error)}。`});
+    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("学習者の登録を更新できませんでした", error)});
     setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
     setUserListUpload(userListUpload);
   });

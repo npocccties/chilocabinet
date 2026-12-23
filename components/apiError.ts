@@ -26,3 +26,16 @@ export const errorMessageOf = (err: unknown): string => {
   }
   return "サーバーにつながりませんでした";
 };
+
+// サーバーに届いたか、処理が終わったかが分からない失敗（応答を待ちきれなかった、送ったあとで通信が切れたなど）
+const isOutcomeUnknown = (err: unknown): boolean =>
+  axios.isAxiosError(err) && (err.response === undefined || err.response.status === 504);
+
+/**
+ * 登録・削除などの書き込みに失敗したときに、画面に出す文。
+ * サーバーでは処理が終わっているかもしれないときは、「できませんでした」と言い切らず、結果を確かめるよう伝える
+ */
+export const writeFailureOf = (failed: string, err: unknown): string =>
+  isOutcomeUnknown(err)
+    ? "サーバーからの応答がなく、結果が分かりません。画面を読み込み直して、結果を確かめてください。"
+    : `${failed}。${errorMessageOf(err)}。`;

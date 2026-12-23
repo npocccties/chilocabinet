@@ -50,21 +50,28 @@ export const submitterCsvText = (records: SubmitterRecord[], form: CsvExportForm
     )
     .join("\r\n");
 
-/** 提出者の CSV をファイルとして保存する */
-export const saveSubmitterCsv = (records: SubmitterRecord[], form: CsvExportFormData): void => {
-  const text = submitterCsvText(records, form);
-  const blob =
-    form.encoding === "Shift-JIS"
-      ? new Blob([new Uint8Array(Encoding.convert(text, { to: "SJIS", from: "UNICODE", type: "arraybuffer" }))], {
-          type: "text/csv;charset=shift-jis",
-        })
-      : new Blob([new Uint8Array([0xef, 0xbb, 0xbf]), text], { type: "text/csv;" });
+/** 提出者の CSV をファイルとして保存する。作れなかったら false を返す（サーバーの失敗と取り違えないよう、例外を外に出さない） */
+export const saveSubmitterCsv = (records: SubmitterRecord[], form: CsvExportFormData): boolean => {
+  try {
+    const text = submitterCsvText(records, form);
+    const blob =
+      form.encoding === "Shift-JIS"
+        ? new Blob([new Uint8Array(Encoding.convert(text, { to: "SJIS", from: "UNICODE", type: "arraybuffer" }))], {
+            type: "text/csv;charset=shift-jis",
+          })
+        : new Blob([new Uint8Array([0xef, 0xbb, 0xbf]), text], { type: "text/csv;" });
 
-  const url = window.URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.download = "バッジ提出者一覧.csv";
-  link.href = url;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.download = "バッジ提出者一覧.csv";
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  } catch (err) {
+    console.log("ERROR: CSV のファイルを保存できませんでした");
+    console.log(err);
+    return false;
+  }
 };
