@@ -31,17 +31,18 @@ URL=''    # 例：https://cabinet.example.org/t/univ-a-2027
 ```
 docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -v name="$1" -v url="$2" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${NAME:?名前を入れてください}" "${URL:?URL を入れてください}" <<'SQL'
 insert into badge_consumers (consumer_name, cabinet_url)
-  select :'name', :'url' where :'url' ~ '^https://[^/]+/t/[a-z][a-z0-9-]{2,31}$';
+  select :'name', :'url' where :'url' ~ '^https://[^/]+/t/[a-z][a-z0-9-]{2,31}$'
+    and not exists (select 1 from badge_consumers where cabinet_url = :'url');
 select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id;
 SQL
 ```
-`INSERT 0 1` と出ることを確かめます。`INSERT 0 0` なら、URL の形が違うので、足していません。
+`INSERT 0 1` と出ることを確かめます。`INSERT 0 0` なら、URL の形が違うか、同じ URL の提出先がすでにあるので、足していません。
 
 ### 書き換える
 
 先に今の内容を見て、書き換える行の番号（`consumer_id`）と、**今の URL を控えます**。
 ```
-docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id"'
+docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id"' < /dev/null
 ```
 ```
 ID=''     # 書き換える行の consumer_id
@@ -60,7 +61,7 @@ SQL
 
 前の期間のテナントを使い続けず、新しいテナントを空から始めます。**CSV の書き出しは、提出先を切り替えたあとにします。** 先に書き出すと、書き出してから切り替えるまでの提出が、CSV に入らないまま残ります。
 
-1. 新しいテナントを足し、職員と学習者を登録する（上の 1 の 1〜3 と 5）。
+1. 新しいテナントを足し、職員と学習者を登録する（上の 1 の 1〜3 と 5）。編集の画面の「提出先の URL」を控えておく。
 1. ウォレットの提出先の URL を、新しいテナントのものに書き換える（上の 2 の「書き換える」）。ここから、提出は新しいテナントに入る。
 1. 数分おいてから（書き換えの直前に始まった提出が終わるのを待つ）、前の期間のテナントの職員が、CSV を書き出す。`使わないにする` と職員は見られなくなるので、必要なものが残っていないかも確かめる。
 1. 前の期間のテナントを、`/admin` の編集の画面で `使わないにする`。提出も職員の利用も止まる（データは残る）。
@@ -109,7 +110,7 @@ SQL
    delete from submitted_badges where tenant_id in (select tenant_id from purge_target);
    SQL
    ```
-   - 終わるまで、そのまま待つ。途中で止めたり、接続が切れたりしたときは、何も消えていないので、もう一度実行する。
+   - 終わるまで、そのまま待つ。**Ctrl-C を押しても、削除は止まらない**（画面が戻っても、DB の中では最後まで進んで消える）。Ctrl-C を押したり、接続が切れたりしたときは、しばらくおいてから 3 の確かめで、状態と件数を見る。`inactive` のままなら、もう一度実行する。
    - `UPDATE 1` と出ることを確かめる。`UPDATE 0` なら、キーが違うか、`inactive` ではないので、何も消えていない。
 1. 3 の確かめをもう一度実行し、状態が `deleted` で、件数がすべて 0 であることを見る。
 
