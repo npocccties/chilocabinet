@@ -1,14 +1,13 @@
 import { Flex, Box, Button, Spinner } from "@chakra-ui/react";
-import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
-import Encoding from 'encoding-japanese';
-import {
-  MaterialReactTable,
-  type MRT_RowSelectionState,
-} from 'material-react-table';
+import { type MRT_RowSelectionState } from 'material-react-table';
 import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { LOAD_TIMEOUT_MS, errorMessageOf, writeFailureOf } from "@/components/apiError";
+import { DataTable } from "@/components/DataTable";
+import { LoadFailure } from "@/components/LoadFailure";
+import { saveSubmitterCsv } from "@/components/submitterCsv";
 import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
@@ -98,7 +97,7 @@ export const BadgeList = () => {
     //<---- バッジ一覧取得処理 ---->
 
     if(startComm == true) {
-      axios.get<any>(tenantApiUrl(tenant, "badges"))
+      axios.get<any>(tenantApiUrl(tenant, "badges"), { timeout: LOAD_TIMEOUT_MS })
       .then((resp) => { 
         if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         let update = {
@@ -129,6 +128,7 @@ export const BadgeList = () => {
           list: null,
           connecting: false,
           success: false,
+          error: errorMessageOf(err),
         };
 
         setBadgeList(update);
@@ -159,7 +159,7 @@ export const BadgeList = () => {
         console.log(err.response == null ? err : err.response.data);
         console.log("DBクリア失敗");
 
-        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "データベースのクリアにに失敗しました。"});
+        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("全て削除できませんでした", err)});
         setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
       });
     }
@@ -201,74 +201,20 @@ export const BadgeList = () => {
       //CSV出力データ取得
       axios.post<any>(tenantApiUrl(tenant, "badges/export"), formdata, headerdata)
       .then((resp) => {
-        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
-
-        //CSV形式に変換
-        const convert = (s) => {
-          return s == null ? '' :
-            s.replace(/\\/g, '\\')
-             .replace(/\r/g, '\\r')
-             .replace(/\n/g, '\\n')
-             .replace(/\t/g, '\\t')
-             .replace(/\"/g, '\"\"')
-             .replace(/(.*[,"'`\\].*)/, '"$1"');
-        }
-
-        //<---- CSVファイル出力 ---->
-
-        const exportCSV = async (records) => {
-
-          let data = records.map((o) => {
-             return [
-              "",
-              convert(o.userID),
-               convert(o.badgeName),
-               convert(o.badgeDescription),
-               "",
-               convert(o.badgeIssuerName),
-               convert(csvExportFormData.indicatorCode),
-               convert(csvExportFormData.trainingFlags.join('::')),
-               convert(csvExportFormData.trainingAttribute),
-               convert(csvExportFormData.startDate),
-               convert(csvExportFormData.endDate),
-               convert(csvExportFormData.trainingThemes.join('::')),
-               "",
-               "",
-               "",
-               "",
-               "",
-             ].join(',');
-          }).join('\r\n');
-
-          let header = 
-          "ID,受講者ログインID,研修名,研修概要,研修コード,研修実施・運営者,指標一般コード,研修フラグ,研修属性コード,開始日,終了日,研修テーマ,育成指標(教員向け),育成指標(校長向け),キャリアステージ,受講した気づき・所感,削除\r\n" +
-          "id,login_id,training_name,content,training_cd,operation_company_name,job_self_cd,training_flg,training_type_cd,date_from,date_to,training_themes,training_plans1,training_plans2,career_state_types,impressions_memo,del_flg\r\n";
-          let blob: Blob;
-          if (csvExportFormData.encoding == "Shift-JIS") {
-            const sjisData = Encoding.convert(header + data, {to: 'SJIS', from: 'UNICODE', type: 'arraybuffer'});
-            const uint8Array = new Uint8Array(sjisData);
-            blob = new Blob([uint8Array], {type: "text/csv;charset=shift-jis"});
-          } else {
-            let bom  = new Uint8Array([0xEF, 0xBB, 0xBF]);
-            blob = new Blob([bom, header, data], {type: "text/csv;"});
-          }
-
-          //ブラウザからファイル保存
-          let url = (window.URL || window.webkitURL).createObjectURL(blob);
-          let link = document.createElement('a');
-          link.download = 'バッジ提出者一覧.csv';
-          link.href = url;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        };
-
         if(resp.data.exportData != null && resp.data.exportData.length > 0) {
+          // サーバーではもう書き出した日時が付いているので、別の画面へ移っていても、ファイルは保存する
+          const saved = saveSubmitterCsv(resp.data.exportData, csvExportFormData);
+          if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
+          if (!saved) {
+            setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "CSVのファイルを保存できませんでした。もう一度ダウンロードしてください。"});
+            setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
+            return;
+          }
           setStatePage({...statePage, event: null, lock: false});
-          exportCSV(resp.data.exportData);
         }
         else {
-          setStateDialog({...stateDialog, type: 10, title: "確認", msg: "0件のデータを取得しました。提出された対象バッジはありません。"});
+          if (!isCurrentRoute(requestRoute)) return;
+          setStateDialog({...stateDialog, type: 10, title: "確認", msg: "書き出せる提出がありませんでした。学習者として登録された人の提出だけを書き出します。"});
           setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
         }
       })
@@ -276,7 +222,7 @@ export const BadgeList = () => {
         if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
         console.log("ERROR: コンポーネント(BadgeUserList) サーバデータ取得エラー(能力バッジ提出者一覧(CSVエクスポート))");
         console.log(err.response == null ? err : err.response.data);
-        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "サーバーからの情報取得に失敗しました。"});
+        setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("CSVを書き出せませんでした", err)});
         setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
       });
     }
@@ -352,9 +298,12 @@ export const BadgeList = () => {
 
   //<---- 画面出力内容の設定 ---->
 
-  let showTable = (tableData != null);
+  // 学習者だけが登録されていることもあるので、「全て削除」は、バッジが 0 件でも出す
+  let showActions = (tableData != null);
+  let showTable = (tableData != null && tableData.length > 0);
   let messageTxt = null;
   let useSpinner = false;
+  let showLoadFailure = false;
   let downloadButtonDisable = true;
 
   if ( statePage.page != AppPage.BadgeList) {
@@ -366,16 +315,23 @@ export const BadgeList = () => {
   }
 
   else if( badgeList.success == false || tableData == null ) {
-    messageTxt = '＜データ取得失敗＞';
+    showLoadFailure = true;
+  }
+
+  else if(tableData.length == 0) {
+    messageTxt = "まだ提出されたバッジはありません";
   }
 
   else if(rowSelection != null && Object.keys(rowSelection).length > 0) {
     downloadButtonDisable = false;
   }
 
-  //<---- 画面出力 ---->
+  // 読み込みに失敗したあとの「もう一度読み込む」。画面を開いたときと同じ読み込みをやり直す
+  const onClickRetry = () => {
+    setStatePage({...statePage, event: AppEvent.OpenPage, lock: true});
+  }
 
-  const defaultMaterialTheme = createTheme();
+  //<---- 画面出力 ---->
 
   return (
     <>
@@ -383,7 +339,7 @@ export const BadgeList = () => {
         direction={"column"}
         alignItems={"center"}
         justifyContent={"space-between"}
-        fontSize={"12px"}
+        fontSize={"14px"}
         gap={"12px"}
         textAlign={"center"}
       >
@@ -395,87 +351,67 @@ export const BadgeList = () => {
             {messageTxt}
           </Box>
         )}
+        { showLoadFailure && <LoadFailure target="提出されたバッジ" reason={badgeList.error} onRetry={onClickRetry} /> }
         { useSpinner == false ? (<></>) :
           <Spinner m={[10,100]} thickness='4px' speed='0.65s' emptyColor='gray.200' color='blue.500' size='xl' />
         }
-        { showTable == false ? (<></>) : (
-          <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
+        { showActions == false ? (<></>) : (
+          <Flex direction={"row"} alignItems={"center"} justifyContent={"center"} wrap={"wrap"} gap={"12px 48pt"}>
             <Flex direction={"column"} alignItems={"center"} gap={"4pt"} maxWidth={"240px"}>
               <Box>
-                登録した学習者情報・提出された能力バッジ情報全データをDBから削除します 
+                登録した学習者と提出されたバッジを、全て削除します
               </Box>
-              <Button color={"white"} fontSize={"12px"} colorScheme={"red"} backgroundColor={"status.danger"}
+              <Button color={"white"} fontSize={"14px"} colorScheme={"red"} backgroundColor={"status.danger"}
                 onClick={onClickClearDB}
               >
                 全て削除
               </Button>
             </Flex>
-            <Box></Box>
-            <Flex direction={"column"} alignItems={"center"} gap={"4pt"} maxWidth={"240px"}>
+            { showTable && <Flex direction={"column"} alignItems={"center"} gap={"4pt"} maxWidth={"240px"}>
               <Box>
                 チェックした能力バッジの提出者一覧をダウンロードします 
               </Box>
-              <Button fontSize={"12px"} backgroundColor={"primary.700"}
+              <Button fontSize={"14px"} backgroundColor={"primary.700"}
                 isDisabled={downloadButtonDisable}
                 onClick={onClickDownloadCsv} 
               >
                 CSVダウンロード 
               </Button>
-            </Flex>
+            </Flex> }
           </Flex>
         )}
         { (showTable == false) ? (<></>) : (
-          <Box>
-            <ThemeProvider theme={defaultMaterialTheme}>
-              <MaterialReactTable
-                columns={[
-                  { minSize: 200, header: '能力バッジ名', accessorKey: 'name', enableGlobalFilter: false },
-                  { minSize: 200, header: '発行者', accessorKey: 'issuer', enableGlobalFilter: false },
-                  { minSize: 200, header: '学習サービス名', accessorKey: 'service', enableGlobalFilter: false },
-                  { minSize: 50, maxSize: 100, header: '提出者数', accessorKey: 'count', enableGlobalFilter: false },
-                ]}
-                data={tableData == null ? [] : tableData}
-                muiTableBodyCellProps={ (cell) => {
-                  return cell.column.id != 'count' ? {} :
-                  {
-                    onClick: () => {
-                      onClick_moveBadgeUserList(cell.row.id);
-                    },
-                    sx: {
-                      'textDecoration': 'underline',
-                      'color': '#1D4ED8',
-                      'cursor': 'pointer',
-                      '&:hover': {
-                        fontWeight: 'bold',
-                      },
-                    },
-                  }
-                }}
-                enableFilters={false}
-                enablePagination={false}
-                enableRowSelection={(row) => row.original.count > 0}
-                rowNumberDisplayMode={"original"}
-                enableDensityToggle={false}
-                enableFullScreenToggle={false}
-                enableColumnFilters={false}
-                enableHiding={false}
-                enableColumnActions={true}
-                initialState={{density: 'comfortable'}}
-                muiTableBodyProps= {{
-                  sx: {
-                    '& tr:nth-of-type(odd) > td': { backgroundColor: '#f3f4f6' },
+          <DataTable
+            columns={[
+              { minSize: 160, header: '能力バッジ名', accessorKey: 'name' },
+              { minSize: 160, header: '発行者', accessorKey: 'issuer' },
+              { minSize: 160, header: '学習サービス名', accessorKey: 'service' },
+              { minSize: 120, size: 120, header: '提出者数', accessorKey: 'count' },
+            ]}
+            data={tableData == null ? [] : tableData}
+            muiTableBodyCellProps={ (cell) => {
+              return cell.column.id != 'count' ? {} :
+              {
+                onClick: () => {
+                  onClick_moveBadgeUserList(cell.row.id);
+                },
+                sx: {
+                  'textDecoration': 'underline',
+                  'color': '#1D4ED8',
+                  'cursor': 'pointer',
+                  '&:hover': {
+                    fontWeight: 'bold',
                   },
-                }}
-                muiTableProps={{
-                  sx: {
-                    tableLayout: 'fixed',
-                  },
-                }}
-                onRowSelectionChange={setRowSelection}
-                state={{ rowSelection }}
-              />
-            </ThemeProvider>
-          </Box>
+                },
+              }
+            }}
+            enableFilters={false}
+            enablePagination={false}
+            enableRowSelection={(row) => row.original.count > 0}
+            initialState={{density: 'comfortable'}}
+            onRowSelectionChange={setRowSelection}
+            state={{ rowSelection }}
+          />
         )}
       </Flex>
     </>

@@ -3,8 +3,9 @@ import NextLink from "next/link";
 import { useRouter } from "next/router";
 import React, { useState } from "react";
 
-import { adminApi, errorMessageOf } from "@/components/admin/adminApi";
+import { adminApi } from "@/components/admin/adminApi";
 import { AdminLayout } from "@/components/admin/AdminLayout";
+import { errorMessageOf } from "@/components/apiError";
 import { AdminPageProps, requireSystemAdminPage } from "@/lib/auth";
 
 import type { GetServerSideProps, NextPage } from "next";

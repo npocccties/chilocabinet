@@ -16,7 +16,7 @@ const SelectTenant: NextPage<SelectTenantPageProps> = ({ loginUser, tenants, isS
           テナントを選んでください
         </Box>
         {tenants.map((tenant) => (
-          <Button key={tenant.key} as={NextLink} href={`/t/${encodeURIComponent(tenant.key)}`} width={400} colorScheme={"gray"}>
+          <Button key={tenant.key} as={NextLink} href={`/t/${encodeURIComponent(tenant.key)}`} width={"400px"} maxWidth={"100%"} minHeight={10} height={"auto"} paddingY={2} whiteSpace={"normal"} overflowWrap={"anywhere"} colorScheme={"gray"}>
             {tenant.name}
           </Button>
         ))}

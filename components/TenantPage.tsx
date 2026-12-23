@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 
 import { Layout } from "@/components/Layout";
 import { Dialog } from "@/components/pages/Dialog";
@@ -31,7 +31,9 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, is
   // 通信の応答を書くかを確かめるときの印（URL と、この枠を作った回）
   const routeToken = `${routeId}#${mountId}`;
 
-  useEffect(() => {
+  // 描画の前にそろえる（移った直後に、何も出ない画面を一瞬見せないため）。
+  // 下の後片付けも同じ useLayoutEffect にする（あとから動くと、次の画面の記録を消してしまう）
+  useLayoutEffect(() => {
     // トップは、操作を止めて待つ通信をしない（追加項目は、画面を使える状態のまま読む）。それ以外は、開いたときに一覧を読む
     const opensWithFetch = page !== "TopPage";
     setCurrentRoute(routeToken);
@@ -47,7 +49,7 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, is
 
   // テナントの画面を離れたら（テナントを選ぶ画面などへ移ったら）、URL の記録を消す。
   // 戻ってきたときに、前に読んだ一覧を、読み直す前に出さないため
-  useEffect(
+  useLayoutEffect(
     () => () => {
       setCurrentRoute(null);
       setStatePage((state) => ({ ...state, route: null }));

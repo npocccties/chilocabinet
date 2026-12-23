@@ -14,8 +14,8 @@ type Props = AdminPageProps & {
  */
 export const AdminLayout: React.FC<Props> = ({ loginUser, hasStaffTenants, children }) => (
   <Flex minHeight={"100vh"} direction={"column"}>
-    <Box as="header" position={"fixed"} w={"100%"} zIndex={1000}>
-      <Flex h={"48px"} alignItems={"center"} gap={"40px"} backgroundColor={"basic.black"} color={"basic.white"} px={4}>
+    <Box as="header" position={{ base: "static", lg: "sticky" }} top={0} w={"100%"} zIndex={1000}>
+      <Flex minH={"48px"} alignItems={"center"} wrap={"wrap"} columnGap={{ base: 5, md: 10 }} rowGap={1} py={2} backgroundColor={"basic.black"} color={"basic.white"} px={4}>
         <Link as={NextLink} href="/admin" fontWeight={"bold"} fontSize={"16px"} color={"primary.500"}>
           CHiLO-Cabinet 管理
         </Link>
@@ -34,7 +34,7 @@ export const AdminLayout: React.FC<Props> = ({ loginUser, hasStaffTenants, child
     </Box>
     <Box flex={1}>
       <Container maxW={"container.lg"}>
-        <Stack spacing={8} py={20}>
+        <Stack spacing={8} py={8}>
           {children}
         </Stack>
       </Container>

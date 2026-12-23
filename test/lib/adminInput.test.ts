@@ -244,6 +244,10 @@ describe("forLog（利用者が送った値をログに出す形）", () => {
     );
   });
 
+  test("番号が 5 桁以上の見えない文字は、続きの文字と区別できる \\u{…} の形にする", () => {
+    expect(forLog("a\u{e0001}1")).toBe(String.raw`"a\u{e0001}1"`);
+  });
+
   test("ふつうの文字（日本語を含む）と引用符は、JSON の文字列として出す", () => {
     expect(forLog('staff1@example.org "教務"')).toBe(String.raw`"staff1@example.org \"教務\""`);
   });

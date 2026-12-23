@@ -75,7 +75,6 @@ export const Dialog = () => {
       setStatePage((state) => ({...state, event: null, lock: false}));
       if(stateDialog.type == 3 && yesno === true && stateDialog.setResult != null) {
         const form: CsvExportFormData = formData;
-        console.log('formData', form)
         setIndicatorCode(form.indicatorCode);
         setTrainingFlags(form.trainingFlags);
         setTrainingAttribute(form.trainingAttribute);
