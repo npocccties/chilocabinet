@@ -45,6 +45,8 @@ export type AppStateType_Page = {
 export type AppStateType_UserList = {
   connecting: boolean,
   success: boolean,
+  // 読み込みに失敗した理由（画面に出す文）
+  error?: string | null,
   list: {
     userName: string,
     userID: string,  
@@ -71,6 +73,7 @@ export type AppStateType_UserListUpload = {
 export type AppStateType_BadgeList = {
   connecting: boolean,
   success: boolean,
+  error?: string | null,
   list: {
     badgeClassId: string,
     // URL と API で、提出されたバッジを指す短い名前
@@ -86,7 +89,9 @@ export type AppStateType_BadgeList = {
 export type AppStateType_BadgeUserList = {
   connecting: boolean,
   success: boolean,
+  error?: string | null,
   badgeName: string,
+  badgeClassId?: string | null,
   list: {
     userID: string,
     userName: string,
