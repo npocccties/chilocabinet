@@ -8,7 +8,7 @@
 
 本番の起動（`app_start.sh`）では、そのたびに Node・PostgreSQL・nginx のイメージを pull し、同じ系の新しいパッチ版を取り込みます。使ったイメージの版は `image-versions.log` に記録されます。
 
-PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
+v1.2 のまま PostgreSQL を 13 から 19 に上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
 
 運用の手順書は、次の 2 つです。
 - [doc/switch-to-tenants.md](doc/switch-to-tenants.md)：前の版（ベーシック認証、テナントなし）から切り替えるとき
@@ -298,7 +298,7 @@ export const EXPORT_CSV_VER="20231115";
 * 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
 ## 前の版（ベーシック認証）から切り替えるとき
-DB の表の形と、提出を受け付ける URL が変わります。コードを更新するだけでは動かないので、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください。
+前の版のデータは引き継がず、空から始めます。提出を受け付ける URL も変わるので、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください。
 
 # 8. 学習者の登録
 
