@@ -16,8 +16,9 @@ services:
       - 5432:5432
     volumes:
       # PostgreSQL 18 以降のイメージの置き場所（/var/lib/postgresql/<版>/docker）に合わせる。
-      # 13 のデータ（db_data）は切り戻し用に残し、19 は新しいボリュームに置く（doc/upgrade-postgresql-19.md）
-      - db_data_pg19:/var/lib/postgresql
+      # テナントに対応した版は、前の版（v1.2 まで。db_data・db_data_pg19）のデータを引き継がず、別のボリュームで空から始める。
+      # 前の版のデータはそのまま残るので、前の版のコードに戻せば、また使える（doc/switch-to-tenants.md）
+      - db_data_tenants:/var/lib/postgresql
       - ./sql:/docker-entrypoint-initdb.d
     restart: always
 
@@ -26,5 +27,4 @@ networks:
     driver: bridge
     external: true
 volumes:
-  db_data:
-  db_data_pg19:
+  db_data_tenants:

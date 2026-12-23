@@ -8,7 +8,11 @@
 
 本番の起動（`app_start.sh`）では、そのたびに Node・PostgreSQL・nginx のイメージを pull し、同じ系の新しいパッチ版を取り込みます。使ったイメージの版は `image-versions.log` に記録されます。
 
-PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
+v1.2 のまま PostgreSQL を 13 から 19 に上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
+
+運用の手順書は、次の 2 つです。
+- [doc/switch-to-tenants.md](doc/switch-to-tenants.md)：前の版（ベーシック認証、テナントなし）から切り替えるとき
+- [doc/operations.md](doc/operations.md)：テナントと職員の足し方、期間が替わるとき、テナントの完全な削除、提出の回数の制限
 
 # 2. setup
 git clone実行後、ルートディレクトリで以下のコマンドを実行します。
@@ -114,7 +118,7 @@ npx prisma studio
 1. ルートディレクトリで、setup.sh を実行する
 
 1. ログインの設定
-  `.env.production` に、ログインの公開鍵・送り先・職員の eppn を設定する。<BR>
+  `.env.production` に、ログインの公開鍵・送り先・システム管理者の eppn を設定する（職員は、起動したあとに `/admin` の画面で登録する）。<BR>
   参照「5-2. Next.jsアプリケーション用」「7. ログインと使える人」
 
 1. デプロイ
@@ -122,6 +126,7 @@ npx prisma studio
    ./app_start.sh
    ```
    * 権限付与後の `app_start.sh` は何度でも実行可能です
+   * v1.2 までの版から更新する場合は、この方法ではなく、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください（空の DB で始まります）
    * 既存の環境を更新する場合は、ソースを更新（`git pull`）した後、`app_restart.sh` などを実行する前に、[5. 環境変数](#5-環境変数) の必須項目（`BADGE_VERIFIER_BUILD_CONTEXT`、`ALLOWED_FETCH_HOSTS`、`openbadge_verifier_url` など）を追加してください
       * 未設定のままだと、停止処理（`docker compose down`）も含めてエラーになります
 
@@ -294,7 +299,7 @@ export const EXPORT_CSV_VER="20231115";
 * 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
 ## 前の版（ベーシック認証）から切り替えるとき
-`nginx.conf` から `auth_basic` を外し、`docker-compose.production.yml` から `.htpasswd` のマウントを外しました。サーバーに残っている `authfile/.htpasswd` は使わないので、切り替えたあとに消してください（`authfile/` は Git の管理から外したままです）。
+前の版のデータは引き継がず、空から始めます。提出を受け付ける URL も変わるので、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください。
 
 # 8. 学習者の登録
 

@@ -104,16 +104,17 @@ test("学習者の登録に失敗したら、API が返した理由をダイア�
   expect(await screen.findByText(new RegExp(`学習者の登録を更新できませんでした。${TIMEOUT_MESSAGE}`))).toBeTruthy();
 });
 
+// 表とダイアログを一緒に出す画面では、役割（role）で探すと 1 回に 1 秒ほどかかるので、表示の文字で探す
 test("CSV の書き出しを待つ間に別の画面へ移っても、書き出した日時が付いた分のファイルは保存する", async () => {
   get.mockResolvedValue({ data: { badgeName: "テストバッジ", badgeClassId: badge.badgeClassId, list: [submitter], listNotApp: [] } });
   let respond: (value: unknown) => void = () => {};
   post.mockReturnValue(new Promise((resolve) => (respond = resolve)));
   const view = renderTenantScreen(AppPage.BadgeUserList, <BadgeUserList />, "key1");
 
-  fireEvent.click(await screen.findByRole("button", { name: "CSVダウンロード" }));
-  fireEvent.click((await screen.findAllByRole("checkbox"))[0]);
-  fireEvent.click(screen.getByRole("checkbox", { name: "情報教育関係" }));
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(await screen.findByText("CSVダウンロード"));
+  fireEvent.click(await screen.findByLabelText("対面"));
+  fireEvent.click(screen.getByLabelText("情報教育関係"));
+  fireEvent.click(screen.getByText("OK"));
   await waitFor(() => expect(post).toHaveBeenCalled());
 
   view.unmount();
@@ -127,10 +128,10 @@ test("CSV の終了日が開始日より前なら、終了日の欄に誤りを�
   get.mockResolvedValue({ data: { badgeName: "テストバッジ", badgeClassId: badge.badgeClassId, list: [submitter], listNotApp: [] } });
   renderTenantScreen(AppPage.BadgeUserList, <BadgeUserList />, "key1");
 
-  fireEvent.click(await screen.findByRole("button", { name: "CSVダウンロード" }));
+  fireEvent.click(await screen.findByText("CSVダウンロード"));
   fireEvent.change(await screen.findByLabelText("開始日"), { target: { value: "2026-12-10" } });
   fireEvent.change(screen.getByLabelText("終了日"), { target: { value: "2026-12-01" } });
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(screen.getByText("OK"));
 
   const message = await screen.findByText("終了日は開始日以降にしてください");
   expect(message.parentElement?.contains(screen.getByLabelText("終了日"))).toBe(true);
