@@ -25,7 +25,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, maxW, textAlign, align
       <Header onOpen={onOpen} loginUser={loginUser} tenant={tenant} tenantCount={tenantCount} isSystemAdmin={isSystemAdmin} />
       <Box flex={1}>
         <Container maxW={maxW}>
-          <Stack textAlign={textAlign} align={align} spacing={{ base: 8, md: 10 }} py={{ base: 20, md: 20 }}>
+          <Stack textAlign={textAlign} align={align} spacing={{ base: 8, md: 10 }} py={8}>
             {children}
           </Stack>
         </Container>

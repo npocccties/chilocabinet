@@ -25,19 +25,7 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
     headerBackGround: "basic.black",
   }
 
-  const StyleHeaderSelectorOn = {
-    marginRight: "20px",
-    marginLeft: "20px",
-    fontFamily: 'Meiryo',
-    fontSize: "16px",
-    fontWeight: "bold",
-    textAlign: "center",
-  } as const; 
-
-  const StyleHeaderSelectorOff = {
-    marginRight: "20px",
-    marginLeft: "20px",
-    fontFamily: 'Meiryo',
+  const StyleHeaderSelector = {
     fontSize: "16px",
     fontWeight: "bold",
     textAlign: "center",
@@ -47,20 +35,20 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
   const menuItem = (label: string, header: string, href: string) => {
     if (appStatePage.header == header) {
       return (
-        <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
+        <Box style={StyleHeaderSelector} color={"primary.500"}>
           {label}
         </Box>
       );
     }
     if (appStatePage.lock) {
       return (
-        <Box style={StyleHeaderSelectorOff} color={"gray.500"} aria-disabled="true">
+        <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
           {label}
         </Box>
       );
     }
     return (
-      <Box style={StyleHeaderSelectorOff}>
+      <Box style={StyleHeaderSelector}>
         <Link as={NextLink} href={href}>
           {label}
         </Link>
@@ -69,29 +57,33 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
   };
 
   return (
-    <Box as="header" position={"fixed"} w={"100%"} zIndex={1000}>
+    // 狭い画面では項目が折り返して高くなるので、上に固定しない（中身が隠れないように）
+    <Box as="header" position={{ base: "static", lg: "sticky" }} top={0} w={"100%"} zIndex={1000}>
       <Flex
-        h={"48px"}
+        minH={"48px"}
         alignItems={"center"}
-        justifyContent={"space-between"}
+        wrap={"wrap"}
+        columnGap={{ base: 5, xl: 10 }}
+        rowGap={1}
         backgroundColor={StyleColor.headerBackGround}
         color={"basic.white"}
-        p={{base: 4}}
+        px={6}
+        py={2}
       >
         {tenant ? (
           <>
             {menuItem("CHiLO-Cabinet", AppHeader.TopPage, tenantPageUrl(tenant))}
-            <Box fontSize={"14px"}>{tenant.name}</Box>
+            <Box fontSize={"14px"} overflowWrap={"anywhere"}>{tenant.name}</Box>
           </>
         ) : (
-          <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
+          <Box style={StyleHeaderSelector} color={"primary.500"}>
             CHiLO-Cabinet
           </Box>
         )}
         <Spacer />
         {tenant && menuItem("学習者の設定", AppHeader.UserList, tenantPageUrl(tenant, "learners"))}
         {tenant && menuItem("バッジ提出状況の確認", AppHeader.BadgeList, tenantPageUrl(tenant, "badges"))}
-        <Box style={StyleHeaderSelectorOff}>
+        <Box style={StyleHeaderSelector}>
           <Link href={process.env.NEXT_PUBLIC_HELP_LINK} isExternal>
             ヘルプ<ExternalLinkIcon/>
           </Link>
@@ -99,11 +91,11 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
         {tenant && tenantCount > 1 && (
           // テナントを選ぶ画面へ。通信中は押せない見た目にする
           appStatePage.lock ? (
-            <Box style={StyleHeaderSelectorOff} color={"gray.500"} aria-disabled="true">
+            <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
               テナントを切り替える
             </Box>
           ) : (
-            <Box style={StyleHeaderSelectorOff}>
+            <Box style={StyleHeaderSelector}>
               <Link as={NextLink} href="/">テナントを切り替える</Link>
             </Box>
           )
@@ -111,17 +103,17 @@ export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, is
         {isSystemAdmin && (
           // システム管理者の画面へ。通信中は押せない見た目にする
           appStatePage.lock ? (
-            <Box style={StyleHeaderSelectorOff} color={"gray.500"} aria-disabled="true">
+            <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
               管理画面へ
             </Box>
           ) : (
-            <Box style={StyleHeaderSelectorOff}>
+            <Box style={StyleHeaderSelector}>
               <Link as={NextLink} href="/admin">管理画面へ</Link>
             </Box>
           )
         )}
         {loginUser && (
-          <Box style={StyleHeaderSelectorOff}>
+          <Box style={StyleHeaderSelector}>
             {loginUser.displayName && <Box as="span" mr={3}>{loginUser.displayName}</Box>}
             {/* ログアウトは画面を移るので、Next.js の画面内の移動ではなく、ふつうのリンクにする */}
             <Link href="/logout">ログアウト</Link>
