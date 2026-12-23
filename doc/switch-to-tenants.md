@@ -95,4 +95,5 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
   docker volume rm <プロジェクト名>_db_data_pg19
   ```
 - 切り替える前に取ったバックアップ（`/var/chilocabinet-v1.2.dump` と `DUMP_BACKUP_DIR`）
+- 前の版に戻したことがあれば、そのときの `/var/chilocabinet-tenants.dump`
 - `~/chilocabinet-v1.2.env.production` と、ベーシック認証の `authfile/.htpasswd`
