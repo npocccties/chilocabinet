@@ -33,6 +33,8 @@ docker compose -f docker-compose.dev-local.yml build
 docker compose -f docker-compose.dev-local.yml down -v
 ```
 
+テナントに対応する前から開発環境を使っている場合は、DB の表の形が変わったので、コンテナを止めて `postgresql/pg19` の中身を消してから起動し、`npx prisma db seed` でデータを入れ直してください（表は、空のときにだけ `sql/create_table.sql` から作られます）。
+
 `next-env.d.ts` は Next.js が作り直すファイルなので、Git の管理から外しています。`next dev`・`next build` の前に型のチェック（`npx tsc --noEmit`）やエディターの型の表示を使うときは、先に `npx next typegen` を実行してください。
 
 Next.js 16 の開発サーバー（`npm run dev`）は Turbopack で動きます。WSL や Mac の Docker で、ファイルを変えても画面が更新されない場合は、webpack とポーリングで動かしてください。
