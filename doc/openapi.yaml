@@ -1,73 +1,114 @@
 openapi: 3.0.3
 
 info:
-  title: 	OpenBadgeVC Cabinet Server API
-  description: OpenBadgeVCキャビネットサーバAPI
-  version: 0.1.0
+  title: OpenBadgeVC Cabinet Server API
+  description: |
+    OpenBadgeVCキャビネットサーバAPI。
+
+    ほかのシステム（ウォレットのサーバー）から呼ぶ、提出の受け口だけを載せる。
+    画面から呼ぶ API（学認・Orthros のログインが要る）は、画面と一緒に変わるので載せない。
+  version: 0.2.0
 
 servers:
-  - url: https://openbadgevccabinet.example.com/api/v1
+  - url: https://openbadgevccabinet.example.com
 
 tags:
   - name: submission_badge
     description: バッジ提出
 
 paths:
-  /submission_badge:
+  /t/{tenant_key}/api/v1/submission_badge:
     post:
       tags:
         - submission_badge
-      description: キャビネットにバッジを提出する
+      summary: キャビネットにバッジを提出する
+      description: |
+        ログインは要らない（VC の署名とバッジの検証で守る）。
+        同じ人が同じバッジをもう一度提出すると、前の提出を置き換える。
+        送り元の IP ごとに回数を制限していて、超えると nginx が 503（本文は HTML）を返す。
       parameters:
-        - name: user_id
-          description: user id
+        - name: tenant_key
+          in: path
+          description: 提出先のテナントのキー。ウォレットには、/t/{tenant_key} までを提出先の URL として登録する
           required: true
           schema:
             type: string
-        - name: user_email
-          description: user email address
-          required: true
-          schema:
-            type: string
-        - name: badge_vc
-          description: JsonWebToken by Base64
-          required: true
-          schema:
-            type: string
+            pattern: '^[a-z][a-z0-9-]{2,31}$'
+            example: univ-a-2027
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/submission_badge_request'
       responses:
         '200':
-          description: Successful operation
+          description: 受け付けた（reason_code は 0）
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/submission_badge_result'
         '400':
-          description: Bad request
+          description: |
+            断った（reason_code は 100〜103）。102 で検証サービスが一時的に使えないときを除き、もう一度送っても結果は変わらない。
+            使わない・削除したテナントや、存在しないキーへの提出は、どれも 100
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/submission_badge_result'
+        '405':
+          description: POST ではない（reason_code は 100）
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/submission_badge_result'
         '500':
-          description: Bad server process
+          description: サーバーで問題が起きた、またはテナントの削除などと重なって時間切れになった（reason_code は 200）。保存していないので、もう一度送ってよい
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/submission_badge_result'
+        '503':
+          description: 回数の制限を超えた。時間をおいて、もう一度送る
+          content:
+            text/html:
+              schema:
+                type: string
 components:
   schemas:
-   submission_badge_result:
+    submission_badge_request:
+      type: object
+      properties:
+        user_id:
+          type: string
+          description: 学習者の ID（テナントの職員が登録したもの）
+          example: learner1@example.org
+        user_email:
+          type: string
+          description: 学習者のメールアドレス
+          example: learner1@example.org
+        badge_vc:
+          type: string
+          description: バッジの VC（JWT）
+      required:
+        - user_id
+        - user_email
+        - badge_vc
+    submission_badge_result:
       type: object
       properties:
         reason_code:
-            type: integer
-            # 0  success
-            # 100 bad request (other)
-            # 101 bad user_id
-            # 102 verify ng badge ng
-            # 103 verify ng vc
-            # 200 server error
+          type: integer
+          enum: [0, 100, 101, 102, 103, 200]
+          description: |
+            - 0: 受け付けた
+            - 100: 断った（下のほか。受け付けていないテナントを含む）
+            - 101: user_id が、そのテナントの学習者として登録されていない
+            - 102: バッジの検証に失敗した（検証サービスが一時的に使えないときも含む。reason_msg で区別する）
+            - 103: VC の検証に失敗した
+            - 200: サーバーの問題
         reason_msg:
-            type: string
+          type: string
       additionalProperties: false
       required:
         - reason_code
