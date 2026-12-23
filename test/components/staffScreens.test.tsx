@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import React from "react";
 
+import { Header } from "@/components/Header";
 import { BadgeList } from "@/components/pages/BadgeList";
 import { BadgeUserList } from "@/components/pages/BadgeUserList";
 import { TopPage } from "@/components/pages/TopPage";
@@ -168,4 +169,47 @@ test("別の画面へ移ると、前の画面の遅れた応答は捨て、移�
   expect(await screen.findByText("テストバッジ")).toBeTruthy();
   expect(screen.queryByText("テスト 学習者")).toBeNull();
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+// ブラウザの戻る・進むで、URL だけが変わる移動（画面の中のリンクは、ダイアログや読み込みの間は押せない）
+const MoveSite: React.FC<{ from: React.ReactNode; to: React.ReactNode }> = ({ from, to }) => {
+  const [moved, setMoved] = React.useState(false);
+  return (
+    <>
+      <button onClick={() => setMoved(true)}>移る</button>
+      {moved ? to : from}
+    </>
+  );
+};
+
+test("ダイアログを開いたまま別の画面へ移ると、前の画面のダイアログは残らない", async () => {
+  get.mockResolvedValueOnce({ data: { list: [badge] } }).mockResolvedValue({ data: { userID: [], userIDNotApp: [] } });
+  renderScreen(
+    <MoveSite
+      from={<TenantScreen key="badges" page={AppPage.BadgeList}><BadgeList /></TenantScreen>}
+      to={<TenantScreen key="learners" page={AppPage.UserList}><UserList /></TenantScreen>}
+    />,
+  );
+  fireEvent.click(await screen.findByText("全て削除"));
+  expect(await screen.findByText("登録情報の全削除")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("移る"));
+
+  expect(await screen.findByText("学習者が登録されていません")).toBeTruthy();
+  expect(screen.queryByText("登録情報の全削除")).toBeNull();
+});
+
+test("読み込みの途中でテナントの画面を離れても、上部のバーのリンクは押せる", async () => {
+  get.mockReturnValue(new Promise(() => {}));
+  renderScreen(
+    <MoveSite
+      from={<TenantScreen key="learners" page={AppPage.UserList}><UserList /></TenantScreen>}
+      to={<Header onOpen={() => {}} isSystemAdmin />}
+    />,
+  );
+  await waitFor(() => expect(get).toHaveBeenCalled());
+
+  fireEvent.click(screen.getByText("移る"));
+
+  expect(screen.getByText("管理画面へ").closest("a")?.getAttribute("href")).toBe("/admin");
 });
