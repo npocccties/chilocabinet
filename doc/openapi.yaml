@@ -50,7 +50,8 @@ paths:
                 $ref: '#/components/schemas/submission_badge_result'
         '400':
           description: |
-            断った（reason_code は 100〜103）。102 で検証サービスが一時的に使えないときを除き、もう一度送っても結果は変わらない。
+            断った（reason_code は 100〜103）。ウォレットは再試行しない。
+            検証サービスや、バッジ・発行者の情報の取得先が一時的に使えないとき（102・103）、学習者がまだ登録されていないとき（101）などは、あとで送り直すと通ることがある。
             使わない・削除したテナントや、存在しないキーへの提出は、どれも 100
           content:
             application/json:
@@ -62,14 +63,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/submission_badge_result'
+        '413':
+          description: 送った内容が大きすぎる（1MB まで）
         '500':
-          description: サーバーで問題が起きた、またはテナントの削除などと重なって時間切れになった（reason_code は 200）。保存していないので、もう一度送ってよい
+          description: |
+            サーバーで問題が起きた、またはテナントの削除などと重なって時間切れになった（reason_code は 200）。保存していないので、もう一度送ってよい。
+            DB に届かないときなどは、本文が JSON でないことがある
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/submission_badge_result'
         '503':
-          description: 回数の制限を超えた。時間をおいて、もう一度送る
+          description: 回数の制限を超えた（nginx が返す）。時間をおいて、もう一度送る。ほかに、アプリが止まっているときは 502、応答が遅いときは 504 を、同じように nginx が返す
           content:
             text/html:
               schema:
