@@ -10,6 +10,10 @@
 
 PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
 
+運用の手順書は、次の 2 つです。
+- [doc/switch-to-tenants.md](doc/switch-to-tenants.md)：前の版（ベーシック認証、テナントなし）から切り替えるとき
+- [doc/operations.md](doc/operations.md)：テナントと職員の足し方、期間が替わるとき、テナントの完全な削除、提出の回数の制限
+
 # 2. setup
 git clone実行後、ルートディレクトリで以下のコマンドを実行します。
 ```
@@ -114,7 +118,7 @@ npx prisma studio
 1. ルートディレクトリで、setup.sh を実行する
 
 1. ログインの設定
-  `.env.production` に、ログインの公開鍵・送り先・職員の eppn を設定する。<BR>
+  `.env.production` に、ログインの公開鍵・送り先・システム管理者の eppn を設定する（職員は、起動したあとに `/admin` の画面で登録する）。<BR>
   参照「5-2. Next.jsアプリケーション用」「7. ログインと使える人」
 
 1. デプロイ
@@ -294,7 +298,7 @@ export const EXPORT_CSV_VER="20231115";
 * 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
 ## 前の版（ベーシック認証）から切り替えるとき
-`nginx.conf` から `auth_basic` を外し、`docker-compose.production.yml` から `.htpasswd` のマウントを外しました。サーバーに残っている `authfile/.htpasswd` は使わないので、切り替えたあとに消してください（`authfile/` は Git の管理から外したままです）。
+DB の表の形と、提出を受け付ける URL が変わります。コードを更新するだけでは動かないので、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください。
 
 # 8. 学習者の登録
 
