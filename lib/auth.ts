@@ -1,4 +1,5 @@
-import { getAccess, tenantOf } from "@/lib/access";
+import { Access, getAccess, tenantOf } from "@/lib/access";
+import { DB_TIMEOUT_MESSAGE, isDbTimeout } from "@/lib/dbTimeout";
 import { loggerError, loggerInfo, loggerWarn } from "@/lib/logger";
 import { loginRedirectUrl } from "@/lib/loginUrl";
 import { Tenant } from "@/lib/tenantDb";
@@ -126,7 +127,12 @@ export const withTenantApi =
       return res.status(401).json({ error: { errorMessage: "ログインしていません" } });
     }
     const tenantKey = typeof req.query.key === "string" ? req.query.key : "";
-    const tenant = tenantOf(await getAccess(user.eppn), tenantKey);
+    let tenant: Tenant | null;
+    try {
+      tenant = tenantOf(await getAccess(user.eppn), tenantKey);
+    } catch (err) {
+      return respondApiError(res, `api access check error: ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`, err);
+    }
     if (!tenant) {
       loggerWarn(`access denied: api ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`);
       return res.status(403).json({ error: { errorMessage: "使う権限がありません" } });
@@ -139,9 +145,7 @@ export const withTenantApi =
     try {
       return await handler(req, res, tenant);
     } catch (err) {
-      // 例外の中身は応答に返さず、ログにだけ出す
-      loggerError(`api error: ${apiPathOf(req)} ${req.method} tenant=${tenant.tenantKey}`, err);
-      return res.status(500).json({ error: { errorMessage: "サーバーで問題が起きました" } });
+      return respondApiError(res, `api error: ${apiPathOf(req)} ${req.method} tenant=${tenant.tenantKey}`, err);
     }
   };
 
@@ -191,7 +195,12 @@ export const withSystemAdminApi =
     if (!user) {
       return res.status(401).json({ error: { errorMessage: "ログインしていません" } });
     }
-    const access = await getAccess(user.eppn);
+    let access: Access;
+    try {
+      access = await getAccess(user.eppn);
+    } catch (err) {
+      return respondApiError(res, `api access check error: ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`, err);
+    }
     if (!access.isSystemAdmin) {
       loggerWarn(`access denied: api ${apiPathOf(req)} ${req.method} eppn=${user.eppn}`);
       return res.status(403).json({ error: { errorMessage: "使う権限がありません" } });
@@ -207,15 +216,22 @@ export const withSystemAdminApi =
     try {
       return await handler(req, res, access.eppn);
     } catch (err) {
-      // 例外の中身は応答に返さず、ログにだけ出す
-      loggerError(`api error: ${apiPathOf(req)} ${req.method} admin eppn=${user.eppn}`, err);
-      return res.status(500).json({ error: { errorMessage: "サーバーで問題が起きました" } });
+      return respondApiError(res, `api error: ${apiPathOf(req)} ${req.method} admin eppn=${user.eppn}`, err);
     }
   };
 
 /** Content-Type が application/json か（charset などの付け足しは問わない） */
 export const isJsonRequest = (req: NextApiRequest): boolean =>
   (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase() === "application/json";
+
+/** API で例外が起きたときの応答。DB の待ちの時間切れは 503、ほかは 500。例外の中身は応答に返さず、ログにだけ出す */
+const respondApiError = (res: NextApiResponse, logMessage: string, err: unknown): void => {
+  loggerError(logMessage, err);
+  if (isDbTimeout(err)) {
+    return res.status(503).json({ error: { errorMessage: DB_TIMEOUT_MESSAGE } });
+  }
+  return res.status(500).json({ error: { errorMessage: "サーバーで問題が起きました" } });
+};
 
 const pathOf = (url: string | undefined): string => (url ?? "").split("?")[0];
 const apiPathOf = (req: NextApiRequest): string => pathOf(req.url);

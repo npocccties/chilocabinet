@@ -2,12 +2,15 @@ import { NextApiRequest, NextApiResponse } from "next";
 import { createRequest, createResponse } from "node-mocks-http";
 
 import * as adminDb from "@/lib/adminDb";
+import { DB_TIMEOUT_MESSAGE } from "@/lib/dbTimeout";
 import { loggerInfo } from "@/lib/logger";
+import { findActiveTenantsOfStaff } from "@/lib/tenantDb";
 import tenantHandler from "@/pages/api/admin/tenants/[key]/index";
 import staffHandler from "@/pages/api/admin/tenants/[key]/staff";
 import statusHandler from "@/pages/api/admin/tenants/[key]/status";
 import topLinksHandler from "@/pages/api/admin/tenants/[key]/top-links";
 import tenantsHandler from "@/pages/api/admin/tenants/index";
+import { dbError } from "@/test/helpers/dbError";
 import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
 jest.mock("@/lib/logger", () => ({
@@ -117,6 +120,25 @@ describe("withSystemAdminApi（システム管理者の API の入口）", () =>
     const res = await call(tenantsHandler, {});
     expect(res.statusCode).toBe(500);
     expect(JSON.stringify(res._getJSONData())).not.toContain("secret");
+  });
+
+  test("DB の待ちの時間切れは、もう一度試すよう伝える 503", async () => {
+    mockDb.listTenantsForAdmin.mockRejectedValue(dbError("P2039", "55P03"));
+    const res = await call(tenantsHandler, {});
+    expect(res.statusCode).toBe(503);
+    expect(res._getJSONData()).toEqual({ error: { errorMessage: DB_TIMEOUT_MESSAGE } });
+  });
+
+  test.each([
+    ["時間切れなら 503", dbError("P2039", "57014"), 503, DB_TIMEOUT_MESSAGE],
+    ["ほかの失敗なら 500", new Error("connection refused: db secret"), 500, "サーバーで問題が起きました"],
+  ])("権限を調べる途中で DB が失敗したときも、%s を JSON で返す", async (_label, err, status, message) => {
+    jest.mocked(findActiveTenantsOfStaff).mockRejectedValueOnce(err);
+    const res = await call(tenantsHandler, {});
+    expect(res.statusCode).toBe(status);
+    // 例外の中身（secret）は返さず、決まった文だけを返す
+    expect(res._getJSONData()).toEqual({ error: { errorMessage: message } });
+    expect(mockDb.listTenantsForAdmin).not.toHaveBeenCalled();
   });
 });
 

@@ -78,11 +78,11 @@ export const listLearners = async (tenantId: number) => {
 type Tx = Prisma.TransactionClient;
 
 // 完全に削除のトランザクションの打ち切りまでの時間。提出されたバッジ（画像を含む）が多いテナントでも、打ち切られないようにする。
-// nginx が応答を待つ時間（既定 60 秒）より短くする
+// nginx が応答を待つ時間（既定 60 秒）より短くする。1 つの問い合わせが長いときは、先に statement_timeout（lib/dbTimeout.ts）で止まる
 export const PURGE_TIMEOUT_MS = 50_000;
 
-// テナントの行をロックして書くトランザクションの打ち切りまでの時間。完全に削除の終わりを待つことがあるので、それより長くする
-// （短いと、待っている間に打ち切られて 500 になり、提出なら理由コードを返せない）
+// テナントの行をロックして書くトランザクションの打ち切りまでの時間（全体の上限）。
+// ロックの待ち（最大 10 秒ほど。lib/dbTimeout.ts の lock_timeout で打ち切る）が加わるので、完全に削除より少し長くし、nginx の 60 秒よりは短くする
 export const TENANT_WRITE_TIMEOUT_MS = PURGE_TIMEOUT_MS + 5_000;
 
 /**
