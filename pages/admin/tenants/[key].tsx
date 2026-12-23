@@ -33,8 +33,10 @@ import NextLink from "next/link";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { adminApi, adminTenantUrl, errorMessageOf } from "@/components/admin/adminApi";
+import { adminApi, adminTenantUrl } from "@/components/admin/adminApi";
 import { AdminLayout } from "@/components/admin/AdminLayout";
+import { LOAD_TIMEOUT_MS, errorMessageOf } from "@/components/apiError";
+import { LoadFailure } from "@/components/LoadFailure";
 import { AdminPageProps, requireSystemAdminPage } from "@/lib/auth";
 
 import type { AdminTenantDetail } from "@/lib/adminDb";
@@ -47,6 +49,12 @@ const withReloadError = (done: string, reloadError: string | null): Notice =>
   reloadError
     ? { status: "error", message: `${done}。ただし、最新の内容を読み直せませんでした（${reloadError}）。画面を読み込み直してください` }
     : { status: "success", message: done };
+
+// 操作に失敗し、そのあとの読み直しにも失敗したときは、画面の内容が古いかもしれないことを添える
+const failureWithReloadError = (message: string, reloadError: string): Notice => ({
+  status: "error",
+  message: `${message}。最新の内容も読み直せませんでした（${reloadError}）。画面を読み込み直してください`,
+});
 
 const NoticeBox: React.FC<{ notice: Notice }> = ({ notice }) =>
   notice ? (
@@ -67,7 +75,7 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
   const fetchTenant = useCallback(
     () =>
       adminApi
-        .get<{ tenant: AdminTenantDetail }>(adminTenantUrl(tenantKey))
+        .get<{ tenant: AdminTenantDetail }>(adminTenantUrl(tenantKey), { timeout: LOAD_TIMEOUT_MS })
         .then((res) => ({ key: tenantKey, tenant: res.data.tenant, error: null, notFound: false }))
         .catch((err) => {
           const notFound = axios.isAxiosError(err) && err.response?.status === 404;
@@ -82,6 +90,8 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
   // 読み込みが重なったときは、最後に頼んだものの応答だけを使う（あとから届いた古い応答で上書きしない）。
   // URL のキーが変わったとき（戻る・進むなど）も、新しく読み込むので、前のキーの読み込みの応答は捨てられる
   const loadSeq = useRef(0);
+  // 最後に頼んだ読み直し。追い越された読み直しは、これが終わるまで待つ（保存した側が、古い内容のまま入力を戻さないように）
+  const latestLoad = useRef<Promise<string | null>>(Promise.resolve(null));
 
   // 今の URL のキー。前のキーの画面で始めた保存が、キーが変わったあとに終わっても、その読み直しをしないために使う
   const currentKey = useRef(tenantKey);
@@ -91,33 +101,46 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
 
   // 保存や職員の追加のあとに読み直す。読み直しに失敗したときは、今の内容を残して、誤りを返す（画面全体を誤りにしない）。
   // ただし、テナントがなくなっていた（404）ときは、内容を消して、そのことを出す（操作できるように見せたままにしない）
-  const load = useCallback(async (): Promise<string | null> => {
+  const load = useCallback((): Promise<string | null> => {
     // 前のキーの画面の保存が、戻る・進むのあとに終わったときは、読み直さない（今のキーの読み込みを古いものとして捨てさせない）
     if (currentKey.current !== tenantKey) {
-      return null;
+      return Promise.resolve(null);
     }
     const seq = ++loadSeq.current;
-    const result = await fetchTenant();
-    if (result.error && !result.notFound) {
-      // まだこのキーの内容がない（戻る・進むで来たばかりで、その読み込みの応答を捨てた）ときは、誤りを出す（読み込み中のままにしない）
-      if (seq === loadSeq.current && currentKey.current === tenantKey) {
+    const run = async (): Promise<string | null> => {
+      const result = await fetchTenant();
+      if (currentKey.current !== tenantKey) {
+        return result.error;
+      }
+      if (seq !== loadSeq.current) {
+        return latestLoad.current;
+      }
+      if (result.error && !result.notFound) {
+        // まだこのキーの内容がない（戻る・進むで来たばかりで、その読み込みの応答を捨てた）ときは、誤りを出す（読み込み中のままにしない）
         setLoaded((prev) => (prev?.key === tenantKey ? prev : result));
+      } else {
+        setLoaded(result);
       }
       return result.error;
-    }
-    if (seq === loadSeq.current && currentKey.current === tenantKey) {
-      setLoaded(result);
-    }
-    return result.error;
+    };
+    latestLoad.current = run();
+    return latestLoad.current;
   }, [fetchTenant, tenantKey]);
 
+  // 「もう一度読み込む」を押した回数（変わると読み直す）
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!tenantKey) {
       return;
     }
     const seq = ++loadSeq.current;
-    fetchTenant().then((result) => seq === loadSeq.current && setLoaded(result));
-  }, [tenantKey, fetchTenant]);
+    latestLoad.current = fetchTenant().then((result) => {
+      if (seq === loadSeq.current) {
+        setLoaded(result);
+      }
+      return result.error;
+    });
+  }, [tenantKey, fetchTenant, attempt]);
 
   const current = loaded?.key === tenantKey ? loaded : null;
   const tenant = current?.tenant ?? null;
@@ -125,8 +148,8 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
 
   return (
     <AdminLayout {...props}>
-      <Flex alignItems={"center"} gap={4}>
-        <Box fontWeight={"bold"} fontSize={"22px"}>
+      <Flex alignItems={"center"} wrap={"wrap"} gap={4}>
+        <Box fontWeight={"bold"} fontSize={"22px"} overflowWrap={"anywhere"}>
           {tenant ? tenant.name : "テナントの編集"}
         </Box>
         {tenant && (tenant.status === "active" ? <Badge colorScheme={"green"}>使う</Badge> : <Badge>使わない</Badge>)}
@@ -135,10 +158,14 @@ const EditTenant: NextPage<AdminPageProps> = (props) => {
         </Button>
       </Flex>
       {loadError && (
-        <Alert status="error">
-          <AlertIcon />
-          {loadError}
-        </Alert>
+        <LoadFailure
+          target="テナント"
+          reason={loadError}
+          onRetry={() => {
+            setLoaded(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
       )}
       {!loadError && !tenant && <Spinner />}
       {tenant && (
@@ -195,10 +222,14 @@ const BasicSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Promise
       });
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
-      setNotice({ status: "error", message: errorMessageOf(err) });
+      const message = errorMessageOf(err);
+      setNotice({ status: "error", message });
       // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
       // （読み直しの前に打った内容が、読み直しで消えないように）
-      await onSaved();
+      const reloadError = await onSaved();
+      if (reloadError) {
+        setNotice(failureWithReloadError(message, reloadError));
+      }
     }
     setSaving(false);
   };
@@ -262,11 +293,11 @@ const SubmissionUrlSection: React.FC<{ tenantKey: string }> = ({ tenantKey }) =>
   return (
     <Stack spacing={3}>
       <Heading size={"md"}>提出先の URL（ウォレットに登録する）</Heading>
-      <Flex alignItems={"center"} gap={4}>
+      <Flex alignItems={"center"} gap={4} wrap={"wrap"}>
         <Code fontSize={"md"} px={2} py={1} userSelect={"all"}>
           {url}
         </Code>
-        <Button size={"sm"} onClick={copy} isDisabled={!url}>
+        <Button flexShrink={0} size={"sm"} onClick={copy} isDisabled={!url}>
           {copyState === "copied" ? "コピーしました" : "コピー"}
         </Button>
       </Flex>
@@ -326,28 +357,30 @@ const StaffSection: React.FC<{ tenant: AdminTenantDetail; onChanged: () => Promi
       {tenant.staff.length === 0 ? (
         <Box>まだ職員はいません。</Box>
       ) : (
-        <Table size={"sm"}>
-          <Thead>
-            <Tr>
-              <Th>eppn</Th>
-              <Th>メモ</Th>
-              <Th />
-            </Tr>
-          </Thead>
-          <Tbody>
-            {tenant.staff.map((row) => (
-              <Tr key={row.eppn}>
-                <Td>{row.eppn}</Td>
-                <Td>{row.memo}</Td>
-                <Td textAlign={"right"}>
-                  <Button size={"sm"} variant={"outline"} colorScheme={"red"} onClick={() => remove(row.eppn)} isDisabled={busy}>
-                    削除
-                  </Button>
-                </Td>
+        <Box overflowX={"auto"}>
+          <Table size={"sm"}>
+            <Thead>
+              <Tr>
+                <Th>eppn</Th>
+                <Th>メモ</Th>
+                <Th />
               </Tr>
-            ))}
-          </Tbody>
-        </Table>
+            </Thead>
+            <Tbody>
+              {tenant.staff.map((row) => (
+                <Tr key={row.eppn}>
+                  <Td>{row.eppn}</Td>
+                  <Td>{row.memo}</Td>
+                  <Td textAlign={"right"}>
+                    <Button size={"sm"} variant={"outline"} colorScheme={"red"} onClick={() => remove(row.eppn)} isDisabled={busy}>
+                      削除
+                    </Button>
+                  </Td>
+                </Tr>
+              ))}
+            </Tbody>
+          </Table>
+        </Box>
       )}
       <form onSubmit={add}>
         <Flex gap={3} alignItems={"flex-end"} wrap={"wrap"}>
@@ -451,10 +484,14 @@ const TopLinksSection: React.FC<{ tenant: AdminTenantDetail; onSaved: () => Prom
       await adminApi.put(adminTenantUrl(tenant.key, "top-links"), { groups: fromDraft(draft), before: JSON.parse(synced) });
       setNotice(withReloadError("保存しました", await onSaved()));
     } catch (err) {
-      setNotice({ status: "error", message: errorMessageOf(err) });
+      const message = errorMessageOf(err);
+      setNotice({ status: "error", message });
       // ほかの管理者が先に変えたときなどに、古い内容のままにしない。読み直しが終わるまで入力を止めておく
       // （読み直しの前に打った内容が、読み直しで消えないように）
-      await onSaved();
+      const reloadError = await onSaved();
+      if (reloadError) {
+        setNotice(failureWithReloadError(message, reloadError));
+      }
     }
     setSaving(false);
   };
@@ -619,7 +656,12 @@ const StatusSection: React.FC<{
       purgeDialog.onClose();
       onPurged();
     } catch (err) {
-      setPurgeError(errorMessageOf(err));
+      // 時間切れ（503・504）は、データが多すぎて、何度試しても終わらないことがある
+      const timedOut = axios.isAxiosError(err) && [503, 504].includes(err.response?.status ?? 0);
+      setPurgeError(
+        errorMessageOf(err) +
+          (timedOut ? "。繰り返し失敗するときは、データが多く、画面からは消せないことがあります。その場合は、運用の手順書の方法で消してください" : ""),
+      );
       void onChanged();
       setBusy(false);
     }
