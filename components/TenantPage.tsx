@@ -48,11 +48,12 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, is
   }, [routeToken, header, page, param, setStatePage]);
 
   // テナントの画面を離れたら（テナントを選ぶ画面などへ移ったら）、URL の記録を消す。
-  // 戻ってきたときに、前に読んだ一覧を、読み直す前に出さないため
+  // 戻ってきたときに、前に読んだ一覧を、読み直す前に出さないため。
+  // 通信中の操作の止め（lock）も外す（離れたあとの応答は捨てるので、ここで外さないと、上部のバーのリンクが押せないまま残る）
   useLayoutEffect(
     () => () => {
       setCurrentRoute(null);
-      setStatePage((state) => ({ ...state, route: null }));
+      setStatePage((state) => ({ ...state, route: null, event: null, lock: false }));
     },
     [setStatePage],
   );
@@ -63,8 +64,9 @@ export const TenantPage: React.FC<Props> = ({ loginUser, tenant, tenantCount, is
         {/* 画面の状態をこの URL にそろえるまでは、前の画面（前のテナント）のデータを出さない */}
         {/* URL ごとに部品を作り直し、部品の中の状態（選んだ行など）を持ち越さない */}
         {statePage.route === routeToken && <React.Fragment key={`content:${routeId}`}>{children}</React.Fragment>}
-        {/* URL を移ったら、ダイアログを作り直す（ブラウザの戻る・進むで、前の画面のダイアログを残さない） */}
-        <Dialog key={`dialog:${routeId}`} />
+        {/* URL を移ったら、ダイアログを作り直す（ブラウザの戻る・進むで、前の画面のダイアログを残さない）。 */}
+        {/* 状態をそろえる前に出すと、前の画面の「ダイアログを出す」を読んで開いてしまうので、中身と同じく待つ */}
+        {statePage.route === routeToken && <Dialog key={`dialog:${routeId}`} />}
       </Layout>
     </TenantContext.Provider>
   );
