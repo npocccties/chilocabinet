@@ -82,7 +82,7 @@ type Tx = Prisma.TransactionClient;
 export const PURGE_TIMEOUT_MS = 50_000;
 
 // テナントの行をロックして書くトランザクションの打ち切りまでの時間（全体の上限）。
-// 完全に削除などのロックを待つ時間は、先に lock_timeout（lib/dbTimeout.ts）で打ち切る
+// ロックの待ち（最大 10 秒ほど。lib/dbTimeout.ts の lock_timeout で打ち切る）が加わるので、完全に削除より少し長くし、nginx の 60 秒よりは短くする
 export const TENANT_WRITE_TIMEOUT_MS = PURGE_TIMEOUT_MS + 5_000;
 
 /**
