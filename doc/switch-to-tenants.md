@@ -14,14 +14,20 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
 - 本番の前に、検証環境で同じ手順を通すこと。
 - この切り替えでは `app_restart.sh` を使わず、この手順で進めること。表を作り直す前に新しい版を起動すると、画面も提出もエラーになる。
 
+**進め方**
+- コマンドの枠は、上から 1 つずつ実行し、書いてある結果を確かめてから次へ進む。違う結果が出たら、そこで止める。
+- `<…>` のところは、実際の値に置き換える（置き換えないと、エラーになって何も起きない）。
+- 途中からやり直すときは、**手順 2 のダンプを取り直さない**。手順 3 のあとに取り直すと、前の版のデータではなく、空の新しい表のダンプになる。
+
 ## 1. 事前の準備
 
 1. 利用者に停止の時間を告知する。停止してからウォレットの書き換えが終わるまで、バッジの提出もできない。
 1. 職員に、必要な CSV を前の版から書き出しておいてもらう（切り替えると、前のデータは画面から見えない）。
-1. **ウォレットのほかに、キャビネットの `/api/v1/…` を呼んでいる仕組みがないかを確かめる。** あれば、切り替えのあとは動かない。サーバーで、送り元の IP とパスを数えると分かる。ウォレットのサーバーと、職員のブラウザのほかに、見覚えのない送り元がないかを見る。
+1. **ウォレットのほかに、キャビネットの `/api/v1/…` を呼んでいる仕組みがないかを確かめる。** あれば、切り替えのあとは動かない。サーバーで、送り元の IP とパスを数え、ウォレットのサーバーと、職員のブラウザのほかに、見覚えのない送り元がないかを見る。
    ```
-   docker compose -f docker-compose.production.yml -p chilocabinet logs --no-log-prefix web | grep -v 'limiting requests' | grep ' /api/v1/' | awk '{print $1, $7}' | sort | uniq -c | sort -rn | head -30
+   docker compose -f docker-compose.production.yml -p chilocabinet logs --no-log-prefix web | grep -v 'limiting requests' | grep ' /api/v1/' | awk '{print $1, $7}' | sort | uniq -c | sort -rn
    ```
+   ログに残っているのは、コンテナを作り直したあとの分だけ。また、v1.2 はアプリの 3000 番をサーバーの外に開けていて、そこを直接呼ぶ相手は、このログに出ない（切り替えのあとは、3000 番にはつながらない）。月に 1 回だけ動くような仕組みもあるので、ログだけで決めず、連携しているシステムの担当者にも聞く。
 1. キャビネットの画面を、ほかのサイトの枠（iframe）に埋め込んでいないかを確かめる。切り替えのあとは、埋め込みでは表示されない（リンクで開くのは今までどおり）。
 1. 次を決めて、控えておく。
    - システム管理者の eppn
@@ -33,6 +39,7 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
    git status --short
    git diff
    ```
+1. キャビネットの手前に、別のプロキシやロードバランサーがないかを確かめる。あると、提出の回数の制限が、全員まとめてかかる（[operations.md](operations.md) の 5）。
 1. 今動いている版を控えておく（切り戻しに使う）。
    ```
    git log -1 --format='%H %D'
@@ -44,22 +51,42 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
    ```
    docker compose -f docker-compose.production.yml -p chilocabinet down
    ```
-1. 前の版のデータを控える。切り戻しに使うので、`dump OK` と出ることと、表の一覧に `users`・`submitted_badges` が出ることを確かめる。**確かめるまで、先に進まない。**
+1. 前の版のデータを控える。切り戻しは、このダンプだけが頼りになる。
    ```
-   # ダンプには利用者のメールアドレスなどが入るので、ほかの人が読めない権限で作る（umask は ( ) の中だけ）
-   ( umask 077; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-before-tenants.dump && echo "dump OK" )
+   # すでにダンプがあれば何もしない。ほかの人が読めない権限（umask）で作り、最後まで取れたときだけ .dump の名前にする
+   test ! -e ~/chilocabinet-before-tenants.dump && \
+   ( umask 077; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-before-tenants.dump.partial ) && \
+   mv ~/chilocabinet-before-tenants.dump.partial ~/chilocabinet-before-tenants.dump && echo "dump OK"
+   ```
+   `dump OK` と出ることを確かめる。出ないときは `ls -l ~/chilocabinet-before-tenants.dump` で見る。
+   - ファイルがなければ、ダンプに失敗している。原因を直してやり直す。
+   - ファイルがあれば、前に取ったダンプが残っている。**消さずに、次の確かめをする**。合格なら、そのダンプを使う。
+1. ダンプの中身を確かめる。**合格するまで、先に進まない。**
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db pg_restore -f /dev/null < ~/chilocabinet-before-tenants.dump && echo "read OK"
    docker compose -f docker-compose.production-db.yml exec -T db pg_restore -l < ~/chilocabinet-before-tenants.dump | grep "TABLE DATA"
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges"'
    ```
-1. 前の版の環境変数を控える。
+   - `read OK` と出る（最後まで読める）。
+   - `TABLE DATA` の行が、`submitted_badges` と `users` の **2 行だけ**出る。`tenants` や `staff` も出たら、新しい版の DB のダンプなので、切り戻しには使えない。
+   - 件数を控えておく（切り戻したときに比べる）。
+1. 前の版の環境変数を控える（鍵が入っているので、ほかの人が読めない権限にする）。`env OK` と出ることを確かめる。すでに控えがあるときは、上書きせずに何もしない。
    ```
-   cp -p .env.production ~/chilocabinet-before-tenants.env.production
+   test ! -e ~/chilocabinet-before-tenants.env.production && install -m 600 .env.production ~/chilocabinet-before-tenants.env.production && echo "env OK"
    ```
-1. コードを更新する。手での書き換えがあったときは、いったん退避してから更新し、戻す（「CONFLICT」と出たら止めて、手で入れ直す。退避した内容は `git stash list` に残る）。
+1. 手での書き換えがあるか（`M` の行があるか）を見て、**あるときだけ**退避する。
    ```
-   git stash push -m "サーバーの書き換え"   # 手での書き換えがあるときだけ
-   git pull                                 # ブランチを切り替えるときは git fetch のあと git checkout <ブランチ>
-   git stash pop                            # 手での書き換えがあるときだけ
-   git diff
+   git status --short
+   git stash push -m "サーバーの書き換え"
+   ```
+1. 切り替え先の版を取り出す。`<切り替え先の版>` は、テナントに対応した版のタグまたはブランチ。今のブランチのまま `git pull` しても、新しい版にはならないことがある。
+   ```
+   git fetch --tags && git checkout <切り替え先の版> && git log -1 --format='%h %D %s'
+   ```
+   ブランチを取り出したときは、続けて `git pull` で最新にする。
+1. 退避したときだけ、書き換えを戻す。「CONFLICT」と出たら止めて、手で入れ直す（退避した内容は `git stash list` に残る）。
+   ```
+   git stash pop && git diff
    ```
 1. `nginx.conf` に、ベーシック認証と、前の提出の受け口が残っていないかを確かめる（何も出なければよい）。`server_name` は、本番のホスト名にする。
    ```
@@ -77,10 +104,12 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
 
 ## 3. DB の表を作り直す
 
-**前の版の学習者と提出されたバッジが、ここで消えます。** 手順 2 の 2 のダンプを確かめてから実行してください。
+**前の版の学習者と提出されたバッジが、ここで消えます。** 手順 2 のダンプの確かめに合格してから実行してください。
 
-1. 表を作り直す。途中で失敗したら、元のまま残る。
+1. 表を作り直す。新しい版の表の定義であること、ダンプがあること、**まだ作り直していないこと**を確かめてから実行される。`tables OK` と出なければ、何も変わっていない（すでに作り直してあるときも出ない。次の確かめで 6 つあれば、作り直しは済んでいる）。
    ```
+   grep -q "create table tenants" sql/create_table.sql && test -s ~/chilocabinet-before-tenants.dump && \
+   test "$(docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from pg_tables where tablename = \$\$tenants\$\$"')" = 0 && \
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/create_table.sql && echo "tables OK"
    ```
 1. 表が 6 つ（`staff`・`submitted_badges`・`tenants`・`top_link_groups`・`top_links`・`users`）あることを確かめる。
@@ -103,15 +132,17 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
 
 1. 今の提出先を控える（切り戻しに使う）。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id"' | tee ~/badge_consumers-before-tenants.txt
+   ( set -C; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id"' > ~/badge_consumers-before-tenants.txt ); cat ~/badge_consumers-before-tenants.txt
    ```
-1. 行ごとに、`cabinet_url` をテナントの URL に書き換える。やり方は [operations.md](operations.md) の 3 の 3。
+   `cannot overwrite existing file` と出たら、前に控えたもの（書き換える前の URL）が残っているので、それを使う。
+1. 行ごとに、`cabinet_url` をテナントの URL に書き換える。やり方は [operations.md](operations.md) の 2 の「書き換える」。
 
 ## 6. 確認
 
 - 職員がログインすると、自分のテナントのトップが開く。登録していない人は「使う権限がありません」になる。
 - ウォレットから、登録した学習者のバッジを 1 件提出し、「バッジ提出状況の確認」に出る。
 - CSV を書き出せる。
+- nginx のログの、送り元の IP が、送り元ごとに違う（[operations.md](operations.md) の 5）。
 - 前の URL が使えない（`401` と出る）。
   ```
   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://キャビネットのホスト/api/v1/submission_badge
@@ -127,17 +158,36 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
    ```
 1. 切り替えたあとに提出を受け付けていたら、控えておく。`dump OK` と出ることを確かめる。
    ```
-   ( umask 077; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-after-tenants.dump && echo "dump OK" )
+   test ! -e ~/chilocabinet-after-tenants.dump && \
+   ( umask 077; docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > ~/chilocabinet-after-tenants.dump.partial ) && \
+   mv ~/chilocabinet-after-tenants.dump.partial ~/chilocabinet-after-tenants.dump && echo "dump OK"
    ```
-1. 新しい表を消し、前の版のデータを戻す。`restore OK` と出ることを確かめる。
+1. 新しい表を消し、前の版のデータを戻す。先にダンプが前の版のもので読めることを確かめ、だめなら何も消さずに止まる。`restore OK` と出ることを確かめる（出なければ、原因を直してもう一度実行できる）。
    ```
+   docker compose -f docker-compose.production-db.yml exec -T db pg_restore -f /dev/null < ~/chilocabinet-before-tenants.dump && \
+   test "$(docker compose -f docker-compose.production-db.yml exec -T db pg_restore -l < ~/chilocabinet-before-tenants.dump | grep "TABLE DATA" | awk '{print $7}' | sort | xargs)" = "submitted_badges users" && \
    docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "drop table if exists top_links, top_link_groups, staff, submitted_badges, users, tenants cascade"' && \
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error' < ~/chilocabinet-before-tenants.dump && echo "restore OK"
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --single-transaction' < ~/chilocabinet-before-tenants.dump && echo "restore OK"
    ```
-1. 前の版のコードと環境変数に戻して起動する。`<前の版>` は、手順 1 で控えたもの。手での書き換えがあるときは、手順 2 と同じように退避して戻す。
+1. 件数が、手順 2 で控えたものと同じであることを確かめる。
    ```
-   git checkout <前の版>
-   cp -p ~/chilocabinet-before-tenants.env.production .env.production
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select (select count(*) from users) users, (select count(*) from submitted_badges) submitted_badges"'
+   ```
+1. 手での書き換え（手順 2 で直した `server_name` など）があるか（`M` の行があるか）を見て、**あるときだけ**退避する。退避しないと、次の `git checkout` が失敗する。
+   ```
+   git status --short
+   git stash push -m "切り戻しの前の書き換え"
+   ```
+1. 前の版のコードと環境変数に戻す。`<前の版>` は、手順 1 で控えたもの。`code OK` と、前の版のコミットが出ることを確かめる。
+   ```
+   git checkout <前の版> && cp ~/chilocabinet-before-tenants.env.production .env.production && git log -1 --format='code OK: %h %D %s'
+   ```
+1. 退避したときだけ、書き換えを戻す。「CONFLICT」と出たら、手で入れ直す。
+   ```
+   git stash pop && git diff
+   ```
+1. 起動する。
+   ```
    ./app_start.sh
    ```
 1. ウォレットの提出先を書き換えていたら、手順 5 で控えた URL に戻す。
@@ -147,4 +197,5 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
 しばらく運用して問題がなければ、サーバーに残る前の版のものを消します。ダンプには利用者のメールアドレスとバッジのデータが入っているので、保管の期間が過ぎたら必ず消してください。
 
 - ベーシック認証のファイル：`authfile/.htpasswd`
-- ダンプと控え：`~/chilocabinet-before-tenants.dump`、`~/chilocabinet-before-tenants.env.production`、`~/chilocabinet-after-tenants.dump`（切り戻したとき）
+- 手順書で作った控え：`~/chilocabinet-before-tenants.dump`、`~/chilocabinet-before-tenants.env.production`、`~/chilocabinet-after-tenants.dump`（切り戻したとき）、ウォレットのサーバーの `~/badge_consumers-before-tenants.txt`
+- 日々のバックアップのうち、切り替えの前に取ったもの：`DUMP_BACKUP_DIR` の `chilocabinet.dump_<日付>.tar.gz`（`/var/chilocabinet.dump` と、リポジトリの `postgresql/data/chilocabinet.dump` は、切り替えのあとにバックアップを取ると、新しい版のものに置き換わる）

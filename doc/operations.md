@@ -18,29 +18,51 @@
 
 ウォレットのサーバーで、ウォレットの DB の `badge_consumers` に登録します。ウォレットの再起動は要りません。
 
-`cabinet_url` は、編集の画面でコピーした `https://キャビネットのホスト/t/テナントのキー` です。**末尾に `/` を付けないでください**（ウォレットが後ろに `/api/v1/submission_badge` を足します）。
+`cabinet_url` は、編集の画面でコピーした `https://キャビネットのホスト/t/テナントのキー` です。**末尾に `/` を付けないでください**（ウォレットが後ろに `/api/v1/submission_badge` を足します）。下のコマンドは、この形でない URL を受け付けません。
+
+どちらも、`=` のあとに値を入れてから実行します。空のままだと、エラーになって何も起きません。
+
+### 新しく足す
 
 ```
-docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+NAME=''   # ウォレットに出る提出先の名前（例：A 大学）
+URL=''    # 例：https://cabinet.example.org/t/univ-a-2027
+```
+```
+docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -v name="$1" -v url="$2" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${NAME:?名前を入れてください}" "${URL:?URL を入れてください}" <<'SQL'
 insert into badge_consumers (consumer_name, cabinet_url)
-  values ('A 大学', 'https://cabinet.example.org/t/univ-a-2027');
+  select :'name', :'url' where :'url' ~ '^https://[^/]+/t/[a-z][a-z0-9-]{2,31}$';
 select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id;
 SQL
 ```
+`INSERT 0 1` と出ることを確かめます。`INSERT 0 0` なら、URL の形が違うので、足していません。
+
+### 書き換える
+
+先に今の内容を見て、書き換える行の番号（`consumer_id`）と、**今の URL を控えます**。
+```
+docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id"'
+```
+```
+ID=''     # 書き換える行の consumer_id
+URL=''    # 新しい URL
+```
+```
+docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -v id="$1" -v url="$2" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${ID:?番号を入れてください}" "${URL:?URL を入れてください}" <<'SQL'
+update badge_consumers set cabinet_url = :'url'
+  where consumer_id = :'id' and :'url' ~ '^https://[^/]+/t/[a-z][a-z0-9-]{2,31}$';
+select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id;
+SQL
+```
+`UPDATE 1` と出ることと、書き換えた行を確かめます。`UPDATE 0` なら、番号か URL の形が違うので、何も変わっていません。
 
 ## 3. 期間が替わるとき
 
-前の期間のテナントを使い続けず、新しいテナントを空から始めます。
+前の期間のテナントを使い続けず、新しいテナントを空から始めます。**CSV の書き出しは、提出先を切り替えたあとにします。** 先に書き出すと、書き出してから切り替えるまでの提出が、CSV に入らないまま残ります。
 
-1. 前の期間の CSV の書き出しが終わっていることを、職員に確かめる。
-1. 新しいテナントを足す（上の 1 の 1〜3 と 5）。
-1. ウォレットの提出先の URL を、新しいテナントのものに書き換える。番号（`consumer_id`）は、上の 2 の `select` で確かめる。
-   ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-   update badge_consumers set cabinet_url = 'https://cabinet.example.org/t/univ-a-2028' where consumer_id = 1;
-   select consumer_id, consumer_name, cabinet_url from badge_consumers order by consumer_id;
-   SQL
-   ```
+1. 新しいテナントを足し、職員と学習者を登録する（上の 1 の 1〜3 と 5）。
+1. ウォレットの提出先の URL を、新しいテナントのものに書き換える（上の 2 の「書き換える」）。ここから、提出は新しいテナントに入る。
+1. 数分おいてから（書き換えの直前に始まった提出が終わるのを待つ）、前の期間のテナントの職員が、CSV を書き出す。`使わないにする` と職員は見られなくなるので、必要なものが残っていないかも確かめる。
 1. 前の期間のテナントを、`/admin` の編集の画面で `使わないにする`。提出も職員の利用も止まる（データは残る）。
 1. 保管の期間が過ぎたら、`完全に削除` する（次の 4）。
 
@@ -56,13 +78,18 @@ SQL
 
 目安は、手元の測定（提出 2 万件・1 件 50KB・約 1GB で約 8 秒）からの推定で、提出 12 万件・6GB くらいからです。サーバーのディスクが遅いと、もっと少ない件数でも起きます。
 
-1. キャビネットのサーバーで、バックアップを取る。
+1. キャビネットのサーバーで、バックアップを取る。`ls` の時刻が今で、大きさが 0 でないことを確かめる（違ったら、バックアップは失敗している。先に進まない）。
    ```
    ./server_db_backup.sh
+   ls -l --time-style=full-iso /var/chilocabinet.dump
    ```
-1. 消すテナントを確かめる。`univ-a-2027` を、消すテナントのキーに変えて実行する。**名前が合っていて、状態が `inactive`（使わない）であること**を見る。`active` なら、先に画面で `使わないにする`。
+1. 消すテナントのキーを、`=` のあとに入れる。空のままだと、このあとのコマンドはエラーになって何も起きない。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -v key="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh univ-a-2027 <<'SQL'
+   KEY=''
+   ```
+1. 消すテナントを確かめる。**名前が合っていて、状態が `inactive`（使わない）であること**を見る。`active` なら、先に画面で `使わないにする`。
+   ```
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -v key="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${KEY:?消すテナントのキーを入れてください}" <<'SQL'
    select t.tenant_name, t.status,
           (select count(*) from staff where tenant_id = t.tenant_id) as staff,
           (select count(*) from users where tenant_id = t.tenant_id) as learners,
@@ -70,9 +97,9 @@ SQL
      from tenants t where t.tenant_key = :'key';
    SQL
    ```
-1. 消す。上と同じキーに変えて実行する。画面の削除と同じものを、1 つのトランザクションで消す。`inactive` のテナントでなければ、何も消えない。テナントの行は、キーを再び使わせないために残す（`tenants` の行は消さない）。
+1. 消す。画面の削除と同じものを、1 つのトランザクションで消す。`inactive` のテナントでなければ、何も消えない。テナントの行は、キーを再び使わせないために残す（`tenants` の行は消さない）。
    ```
-   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -v key="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh univ-a-2027 <<'SQL'
+   docker compose -f docker-compose.production-db.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -v key="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${KEY:?消すテナントのキーを入れてください}" <<'SQL'
    create temp table purge_target on commit drop as
      select tenant_id from tenants where tenant_key = :'key' and status = 'inactive' for update;
    update tenants set status = 'deleted', updated_at = now() where tenant_id in (select tenant_id from purge_target);
@@ -84,11 +111,13 @@ SQL
    ```
    - 終わるまで、そのまま待つ。途中で止めたり、接続が切れたりしたときは、何も消えていないので、もう一度実行する。
    - `UPDATE 1` と出ることを確かめる。`UPDATE 0` なら、キーが違うか、`inactive` ではないので、何も消えていない。
-1. 2 の確かめをもう一度実行し、状態が `deleted` で、件数がすべて 0 であることを見る。
+1. 3 の確かめをもう一度実行し、状態が `deleted` で、件数がすべて 0 であることを見る。
 
 消したデータの領域は、PostgreSQL があとで再利用します。ディスクの空きがすぐに増えるわけではありません。
 
-バックアップ（`DUMP_BACKUP_DIR` の控えなど）には、消したテナントのデータが、保持の日数を過ぎるまで残ります。
+消したテナントのデータは、バックアップには残ります。
+- `/var/chilocabinet.dump` と、リポジトリの `postgresql/data/chilocabinet.dump`：次にバックアップを取るまで
+- `DUMP_BACKUP_DIR` の控え：バックアップを毎日取っていれば、保持の日数（`DUMP_BACKUP_COUNT`）を過ぎたものから消える。取らなかった日があると、その分の古い控えは消えずに残るので、手で消す
 
 ## 5. 提出の回数の制限
 
@@ -97,9 +126,15 @@ SQL
 - 続けて受けるのは毎秒 30 件まで、一度に届いたときは 100 件ほどまで（`zone=submission`）
 - 超えた分は 503。ウォレットは再試行し、それでも通らなければ「予期せぬエラーが発生しました」と出る
 
-正しい提出が止まっていないかは、nginx のログで分かります。ウォレットのサーバーの IP で出ていたら、`rate` と `burst` を大きくします。
+正しい提出が止まっていないかは、nginx のログで分かります。ウォレットのサーバーの IP で出ていたら、`nginx.conf` の `zone=submission` の `rate` と `burst` を大きくします。
 ```
 docker compose -f docker-compose.production.yml -p chilocabinet logs web | grep "limiting requests" | grep 'zone "submission"'
+```
+
+`nginx.conf` を直したら、nginx のコンテナを作り直して反映します（数秒、画面と提出が止まります）。`web` が `Up` になっていることを確かめ、`Restarting` なら設定に誤りがあるので、ログを見て直します。
+```
+docker compose -f docker-compose.production.yml -p chilocabinet up -d --no-deps --force-recreate web
+docker compose -f docker-compose.production.yml -p chilocabinet ps web
 ```
 
 この制限は、nginx に送り元の IP が正しく届いていることが前提です。**切り替えのあとに一度、アクセスのログの先頭の IP が、送り元ごとに違うことを確かめてください。**
