@@ -28,3 +28,14 @@ test("カンマ・引用符・改行を含む値は、1 つの列に収める", 
   expect(line).toContain('"A,""B"""');
   expect(line).toContain("1 行目\\n2 行目");
 });
+
+test("見出しの 2 行は、取り込む側の決まった形のまま変えない", () => {
+  const [names, codes] = submitterCsvText([record], form).split("\r\n");
+
+  expect(names).toBe(
+    "ID,受講者ログインID,研修名,研修概要,研修コード,研修実施・運営者,指標一般コード,研修フラグ,研修属性コード,開始日,終了日,研修テーマ,育成指標(教員向け),育成指標(校長向け),キャリアステージ,受講した気づき・所感,削除",
+  );
+  expect(codes).toBe(
+    "id,login_id,training_name,content,training_cd,operation_company_name,job_self_cd,training_flg,training_type_cd,date_from,date_to,training_themes,training_plans1,training_plans2,career_state_types,impressions_memo,del_flg",
+  );
+});

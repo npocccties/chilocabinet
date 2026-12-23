@@ -11,7 +11,7 @@ import { TopPage } from "@/components/pages/TopPage";
 import { UserList } from "@/components/pages/UserList";
 import { saveSubmitterCsv } from "@/components/submitterCsv";
 import { AppPage } from "@/share/store/appState/main";
-import { httpError, renderTenantScreen } from "@/test/helpers/screen";
+import { TenantScreen, httpError, renderScreen, renderTenantScreen } from "@/test/helpers/screen";
 
 jest.mock("next/router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/components/submitterCsv", () => ({ saveSubmitterCsv: jest.fn() }));
@@ -135,4 +135,36 @@ test("CSV の終了日が開始日より前なら、終了日の欄に誤りを�
   const message = await screen.findByText("終了日は開始日以降にしてください");
   expect(message.parentElement?.contains(screen.getByLabelText("終了日"))).toBe(true);
   expect(post).not.toHaveBeenCalled();
+});
+
+test("別の画面へ移ると、前の画面の遅れた応答は捨て、移った先の一覧を読み込んで出す", async () => {
+  // Next.js の画面の移動と同じく、前の画面の枠をなくして、次の画面の枠を新しく作る
+  const Site: React.FC = () => {
+    const [moved, setMoved] = React.useState(false);
+    return (
+      <>
+        <button onClick={() => setMoved(true)}>移る</button>
+        {moved ? (
+          <TenantScreen key="badges" page={AppPage.BadgeList}>
+            <BadgeList />
+          </TenantScreen>
+        ) : (
+          <TenantScreen key="learners" page={AppPage.UserList}>
+            <UserList />
+          </TenantScreen>
+        )}
+      </>
+    );
+  };
+  let respondLearners: (value: unknown) => void = () => {};
+  get.mockReturnValueOnce(new Promise((resolve) => (respondLearners = resolve))).mockResolvedValue({ data: { list: [badge] } });
+  renderScreen(<Site />);
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole("button", { name: "移る" }));
+  await act(async () => respondLearners({ data: { userID: [{ userID: "u1@example.org", userName: "テスト 学習者" }], userIDNotApp: [] } }));
+
+  expect(await screen.findByText("テストバッジ")).toBeTruthy();
+  expect(screen.queryByText("テスト 学習者")).toBeNull();
+  expect(get).toHaveBeenCalledTimes(2);
 });

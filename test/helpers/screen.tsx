@@ -28,20 +28,26 @@ export const renderScreen = (ui: React.ReactElement) =>
     </ChakraProvider>,
   );
 
-/** 職員の画面を、テナントの画面の枠に入れて出す（枠が、画面を開いたときの読み込みを始める） */
+/** 職員の画面を、テナントの画面の枠に入れたもの（枠が、画面を開いたときの読み込みを始める） */
+export const TenantScreen: React.FC<{ page: string; param?: string | null; children: React.ReactNode }> = ({ page, param = null, children }) => (
+  <TenantPage
+    loginUser={{ displayName: "テスト 職員" }}
+    tenant={{ key: "univ-a", name: "A 大学", userlistTitle: "" }}
+    tenantCount={1}
+    isSystemAdmin={false}
+    page={page}
+    header={page}
+    param={param}
+  >
+    {children}
+  </TenantPage>
+);
+
 export const renderTenantScreen = (page: string, children: React.ReactNode, param: string | null = null) =>
   renderScreen(
-    <TenantPage
-      loginUser={{ displayName: "テスト 職員" }}
-      tenant={{ key: "univ-a", name: "A 大学", userlistTitle: "" }}
-      tenantCount={1}
-      isSystemAdmin={false}
-      page={page}
-      header={page}
-      param={param}
-    >
+    <TenantScreen page={page} param={param}>
       {children}
-    </TenantPage>,
+    </TenantScreen>,
   );
 
 /** axios が投げる、応答のある失敗と同じ形のエラー */
