@@ -106,10 +106,13 @@ const LOG_UNSAFE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 /**
  * 利用者が送った値を、ログの 1 行に安全に出せる形にする。JSON の文字列にしたうえで、JSON では置き換わらない
- * 文字の向きを変える記号・行の区切り・DEL なども \uXXXX にする（ログの行を割らせず、表示の順も入れ替えさせない）
+ * 文字の向きを変える記号・行の区切り・DEL なども \uXXXX（5 桁以上は \u{XXXXX}）にする（ログの行を割らせず、表示の順も入れ替えさせない）
  */
 export const forLog = (value: string): string =>
-  JSON.stringify(value).replace(LOG_UNSAFE_CHARS, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`);
+  JSON.stringify(value).replace(LOG_UNSAFE_CHARS, (c) => {
+    const hex = c.codePointAt(0)!.toString(16);
+    return hex.length > 4 ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
+  });
 
 //<---- トップの追加項目 ---->
 
