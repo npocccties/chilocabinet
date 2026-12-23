@@ -33,7 +33,15 @@ docker compose -f docker-compose.dev-local.yml build
 docker compose -f docker-compose.dev-local.yml down -v
 ```
 
-テナントに対応する前から開発環境を使っている場合は、DB の表の形が変わったので、コンテナを止めて `postgresql/pg19` の中身を消してから起動し、`npx prisma db seed` でデータを入れ直してください（表は、空のときにだけ `sql/create_table.sql` から作られます）。
+テナントに対応する前から開発環境を使っている場合は、DB の表の形が変わったので、DB を作り直してください（表は、データのフォルダ `postgresql/pg19` が空のときにだけ作られます。中のデータは消えます）。
+```
+docker compose -f docker-compose.dev-local.yml down
+sudo rm -rf postgresql/pg19
+docker compose -f docker-compose.dev-local.yml up -d
+docker container exec chilocabinet-local-app npx prisma generate
+docker container exec chilocabinet-local-app npx prisma db seed
+docker compose -f docker-compose.dev-local.yml restart app
+```
 
 `next-env.d.ts` は Next.js が作り直すファイルなので、Git の管理から外しています。`next dev`・`next build` の前に型のチェック（`npx tsc --noEmit`）やエディターの型の表示を使うときは、先に `npx next typegen` を実行してください。
 
