@@ -25,9 +25,10 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
    git status --short
    git diff
    ```
-1. 止める。
+1. 止めて、そのとき取られたバックアップに、前の版の名前を付ける（新しい版のバックアップと取り違えないため）。
    ```
    ./app_stop.sh
+   sudo mv /var/chilocabinet.dump /var/chilocabinet-v1.2.dump
    ```
 1. 前の版の環境変数を控える（戻すときに使う）。
    ```
@@ -63,6 +64,7 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
 1. 止めて、前の版のコードと環境変数に戻し、起動する。サーバーで書き換えたファイル（`nginx.conf` など）は、控えた差分を見ながら入れ直す。
    ```
    ./app_stop.sh
+   sudo mv /var/chilocabinet.dump /var/chilocabinet-tenants.dump
    git checkout <前の版>
    ```
    ```
@@ -92,5 +94,5 @@ v1.2 までのキャビネットを、学認・Orthros のログインと、複�
   docker volume ls | grep db_data
   docker volume rm <プロジェクト名>_db_data_pg19
   ```
-- 切り替える前に取ったバックアップ（`DUMP_BACKUP_DIR`）
+- 切り替える前に取ったバックアップ（`/var/chilocabinet-v1.2.dump` と `DUMP_BACKUP_DIR`）
 - `~/chilocabinet-v1.2.env.production` と、ベーシック認証の `authfile/.htpasswd`

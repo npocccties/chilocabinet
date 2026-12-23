@@ -126,6 +126,7 @@ npx prisma studio
    ./app_start.sh
    ```
    * 権限付与後の `app_start.sh` は何度でも実行可能です
+   * v1.2 までの版から更新する場合は、この方法ではなく、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください（空の DB で始まります）
    * 既存の環境を更新する場合は、ソースを更新（`git pull`）した後、`app_restart.sh` などを実行する前に、[5. 環境変数](#5-環境変数) の必須項目（`BADGE_VERIFIER_BUILD_CONTEXT`、`ALLOWED_FETCH_HOSTS`、`openbadge_verifier_url` など）を追加してください
       * 未設定のままだと、停止処理（`docker compose down`）も含めてエラーになります
 
