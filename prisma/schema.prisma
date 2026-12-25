@@ -7,17 +7,81 @@ datasource db {
   provider = "postgresql"
 }
 
+// テナント（提出を受け取る組織）。テナントどうしは、独立したキャビネットとして扱い、互いのデータは見えない。
+// 完全に削除しても行は残し（status = deleted）、キーを予約して再利用させない
+model Tenants {
+  tenantId      Int      @id @default(autoincrement()) @map("tenant_id")
+  tenantKey     String   @unique @map("tenant_key") @db.VarChar(32)
+  tenantName    String   @map("tenant_name") @db.VarChar(256)
+  userlistTitle String   @default("") @map("userlist_title") @db.VarChar(256)
+  // active（使う）／inactive（使わない）／deleted（完全に削除した）
+  status        String   @default("active") @db.VarChar(16)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  staff           Staff[]
+  topLinkGroups   TopLinkGroups[]
+  users           Users[]
+  submittedBadges SubmittedBadges[]
+
+  @@map("tenants")
+}
+
+// 職員（学習者の設定・バッジ提出状況の確認ができる人）。1 人が複数のテナントに登録されてよい
+model Staff {
+  tenantId  Int      @map("tenant_id")
+  eppn      String   @db.VarChar(256)
+  memo      String   @default("") @db.VarChar(256)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  tenant    Tenants  @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([tenantId, eppn])
+  @@index([eppn])
+  @@map("staff")
+}
+
+// トップの追加項目の見出し
+model TopLinkGroups {
+  groupId   Int        @id @default(autoincrement()) @map("group_id")
+  tenantId  Int        @map("tenant_id")
+  heading   String     @db.VarChar(256)
+  sortOrder Int        @map("sort_order")
+  tenant    Tenants    @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict, onUpdate: NoAction)
+  links     TopLinks[]
+
+  @@index([tenantId, sortOrder])
+  @@map("top_link_groups")
+}
+
+// トップの追加項目のリンク（見出しを消すと一緒に消える）
+model TopLinks {
+  linkId    Int           @id @default(autoincrement()) @map("link_id")
+  groupId   Int           @map("group_id")
+  label     String        @db.VarChar(256)
+  url       String
+  sortOrder Int           @map("sort_order")
+  group     TopLinkGroups @relation(fields: [groupId], references: [groupId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([groupId, sortOrder])
+  @@map("top_links")
+}
+
+// 学習者（提出を受け付ける ID）。テナントごと。同じ ID が複数のテナントにあってよい
 model Users {
+  tenantId  Int      @map("tenant_id")
   userID    String   @map("user_id") @db.VarChar(256)
   userName  String   @map("user_name") @db.VarChar(256)
   createdAt DateTime @map("created_at") @db.Timestamp(6)
+  tenant    Tenants  @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict, onUpdate: NoAction)
   submittedBadgesInfo SubmittedBadges[]
 
-  @@id([userID])
+  @@id([tenantId, userID])
   @@map("users")
 }
 
+// 提出されたバッジ。テナントごと。学習者として登録されていない ID の提出もある（学習者への外部キーは張らない）
 model SubmittedBadges {
+  tenantId         Int          @map("tenant_id")
   userID           String       @map("user_id") @db.VarChar(256)
   userEMail        String       @map("user_email") @db.VarChar(256)
   submittedAt      DateTime     @map("submitted_at") @db.Timestamp(6)
@@ -25,14 +89,16 @@ model SubmittedBadges {
   badgeClassId     String       @map("badge_class_id")
   badgeEMail       String       @map("badge_email") @db.VarChar(256)
   badgeIssuerName  String       @map("badge_issuer_name") @db.VarChar(256)
-  badgeDescription String?      @map("badge_description") 
+  badgeDescription String?      @map("badge_description")
   badgeData        Bytes        @map("badge_data")
   badgeIssuedOn    DateTime?    @map("badge_issued_on") @db.Timestamp(6)
   downloadedAt     DateTime?    @map("downloaded_at") @db.Timestamp(6)
-  userIDInfo       Users?       @relation(fields: [userID], references: [userID], onDelete: NoAction, onUpdate: NoAction)
+  tenant           Tenants      @relation(fields: [tenantId], references: [tenantId], onDelete: Restrict, onUpdate: NoAction)
+  userIDInfo       Users?       @relation(fields: [tenantId, userID], references: [tenantId, userID], onDelete: NoAction, onUpdate: NoAction, map: "submitted_badges_user_fkey_virtual")
 
-  @@id([userID, submittedAt, badgeClassId])
-  @@index([badgeName])
-  @@index([downloadedAt])
+  @@id([tenantId, userID, submittedAt, badgeClassId])
+  @@index([tenantId, badgeClassId])
+  @@index([tenantId, badgeName])
+  @@index([tenantId, downloadedAt])
   @@map("submitted_badges")
 }

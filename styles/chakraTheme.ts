@@ -38,7 +38,12 @@ const colors = {
   },
 };
 
+// 書体は指定せず、OS とブラウザの標準の日本語の書体に任せる
+// （system-ui は、Windows ではかなの幅が狭いメニュー用の書体になり、読みにくいので使わない）
+const systemFont = "sans-serif";
+
 export const theme = extendTheme({
+  fonts: { heading: systemFont, body: systemFont },
   styles: {
     global: {
       body: {

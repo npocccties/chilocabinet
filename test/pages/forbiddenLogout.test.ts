@@ -4,6 +4,8 @@ import { loginPublicKeyBase64, signLoginJwt } from "@/test/helpers/login";
 
 import type { GetServerSidePropsContext } from "next";
 
+// 画面の部品が読み込む prisma は、DB につながない空のものにする（この画面は DB を使わない）
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("@/lib/logger", () => ({
   loggerError: jest.fn(),
   loggerWarn: jest.fn(),

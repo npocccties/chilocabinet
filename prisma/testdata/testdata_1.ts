@@ -10,7 +10,8 @@ const dateToJtc = (dateUTC: Date) => {
   return new Date(dateUTC.getTime() + JST_OFFSET);
 };
 
-export const UserIDs_Test_1: Users[] = [
+// テナントは seed で付ける
+export const UserIDs_Test_1: Omit<Users, "tenantId">[] = [
   {
     userID:     "test_user_01@mail.a.server",
     userName:   "てすとゆーざ１ＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡＡ",
@@ -168,7 +169,7 @@ export const UserIDs_Test_1: Users[] = [
   },
 ];
 
-export const SubmittedBadges_Test_1: SubmittedBadges[] = [
+export const SubmittedBadges_Test_1: Omit<SubmittedBadges, "tenantId">[] = [
   {
     userID: "test_user_02@mail.b.server",
     userEMail: "email_01@mail.server",

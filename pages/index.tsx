@@ -1,32 +1,31 @@
+import { Box, Button, Flex } from "@chakra-ui/react";
+import NextLink from "next/link";
 import React from "react";
 
 import { Layout } from "@/components/Layout";
-import { BadgeList } from "@/components/pages/BadgeList";
-import { BadgeUserList } from "@/components/pages/BadgeUserList";
-import { Dialog } from "@/components/pages/Dialog";
-import { TopPage } from "@/components/pages/TopPage";
-import { UserList } from "@/components/pages/UserList";
-import { PageLoginUser, requireStaffPage } from "@/lib/auth";
+import { SelectTenantPageProps, selectTenantPage } from "@/lib/auth";
 
 import type { GetServerSideProps, NextPage } from "next";
 
-type Props = {
-  loginUser: PageLoginUser;
-};
-
-const Home: NextPage<Props> = ({ loginUser }) => {
+// テナントを選ぶ画面（職員として見られるテナントが 2 つ以上のときだけ出す）
+const SelectTenant: NextPage<SelectTenantPageProps> = ({ loginUser, tenants, isSystemAdmin }) => {
   return (
-    <Layout maxW="container.xl" loginUser={loginUser}>
-      <TopPage />
-      <UserList />
-      <BadgeList />
-      <BadgeUserList />
-      <Dialog />
+    <Layout maxW="container.xl" loginUser={loginUser} isSystemAdmin={isSystemAdmin}>
+      <Flex direction={"column"} alignItems={"center"} gap={"24px"}>
+        <Box fontWeight={"bold"} fontSize={"22px"}>
+          テナントを選んでください
+        </Box>
+        {tenants.map((tenant) => (
+          <Button key={tenant.key} as={NextLink} href={`/t/${encodeURIComponent(tenant.key)}`} width={"400px"} maxWidth={"100%"} minHeight={10} height={"auto"} paddingY={2} whiteSpace={"normal"} overflowWrap={"anywhere"} colorScheme={"gray"}>
+            {tenant.name}
+          </Button>
+        ))}
+      </Flex>
     </Layout>
   );
 };
 
-// 職員だけが開ける（未ログインはログインへ、職員でなければ「使う権限がない」画面へ）
-export const getServerSideProps: GetServerSideProps<Props> = requireStaffPage;
+// テナントが 1 つならそのトップへ、0 ならシステム管理者の画面か「使う権限がない」画面へ送る
+export const getServerSideProps: GetServerSideProps<SelectTenantPageProps> = selectTenantPage;
 
-export default Home;
+export default SelectTenant;

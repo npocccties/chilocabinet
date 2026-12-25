@@ -20,28 +20,47 @@ console.log(`seed の対象（全件を消してから入れ直す）: ${target.
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, connectionTimeoutMillis: 10_000 }) });
 
+// テスト用のテナント（架空のキー・名前）。職員は環境変数 SEED_STAFF_EPPN があれば、その eppn を登録する
+const SEED_TENANT_KEY = "test-tenant";
+
 async function main() {
+  // テナントに関わる表を、外部キーの順に全部消す
+  await prisma.$transaction([
+    prisma.topLinks.deleteMany({}),
+    prisma.topLinkGroups.deleteMany({}),
+    prisma.staff.deleteMany({}),
+    prisma.submittedBadges.deleteMany({}),
+    prisma.users.deleteMany({}),
+    prisma.tenants.deleteMany({}),
+  ]);
 
-  try{
-    const [dbResult1, dbResult2] = await prisma.$transaction([
-      prisma.users.deleteMany({}),
-      prisma.submittedBadges.deleteMany({}),
-    ]);
-  }
-  catch(e) {
-    // no act
+  const tenant = await prisma.tenants.create({
+    data: { tenantKey: SEED_TENANT_KEY, tenantName: "テスト用のテナント", userlistTitle: "テスト用" },
+  });
+
+  const staffEppn = process.env.SEED_STAFF_EPPN?.trim();
+  if (staffEppn) {
+    await prisma.staff.create({ data: { tenantId: tenant.tenantId, eppn: staffEppn, memo: "seed" } });
   }
 
-  const userlist = UserIDs_Test_1;
-  const badgelist = SubmittedBadges_Test_1;
+  await prisma.topLinkGroups.create({
+    data: {
+      tenantId: tenant.tenantId,
+      heading: "単位連携",
+      sortOrder: 1,
+      links: { create: [{ label: "単位連携キャビネット", url: "https://example.org/", sortOrder: 1 }] },
+    },
+  });
 
   await prisma.users.createMany({
-     data: userlist,
+    data: UserIDs_Test_1.map((user) => ({ ...user, tenantId: tenant.tenantId })),
   });
 
   await prisma.submittedBadges.createMany({
-     data: badgelist,
+    data: SubmittedBadges_Test_1.map((badge) => ({ ...badge, tenantId: tenant.tenantId })),
   });
+
+  console.log(`seed: テナント ${SEED_TENANT_KEY}（/t/${SEED_TENANT_KEY}）を作りました${staffEppn ? `。職員：${staffEppn}` : ""}`);
 }
 
 main()

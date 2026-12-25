@@ -8,7 +8,11 @@
 
 本番の起動（`app_start.sh`）では、そのたびに Node・PostgreSQL・nginx のイメージを pull し、同じ系の新しいパッチ版を取り込みます。使ったイメージの版は `image-versions.log` に記録されます。
 
-PostgreSQL 13 から上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
+v1.2 のまま PostgreSQL を 13 から 19 に上げるときは、[doc/upgrade-postgresql-19.md](doc/upgrade-postgresql-19.md) の手順で移行します。
+
+運用の手順書は、次の 2 つです。
+- [doc/switch-to-tenants.md](doc/switch-to-tenants.md)：前の版（ベーシック認証、テナントなし）から切り替えるとき
+- [doc/operations.md](doc/operations.md)：テナントと職員の足し方、期間が替わるとき、テナントの完全な削除、提出の回数の制限
 
 # 2. setup
 git clone実行後、ルートディレクトリで以下のコマンドを実行します。
@@ -27,6 +31,16 @@ docker compose -f docker-compose.dev-local.yml build
 基盤の更新（Node 26・Next.js 16 など）の前から開発環境を使っている場合は、依存を入れたボリューム（`node_modules`）に古い版が残ります。ビルドの前に、ボリュームごと消してください。
 ```
 docker compose -f docker-compose.dev-local.yml down -v
+```
+
+テナントに対応する前から開発環境を使っている場合は、DB の表の形が変わったので、DB を作り直してください（表は、データのフォルダ `postgresql/pg19` が空のときにだけ作られます。中のデータは消えます）。
+```
+docker compose -f docker-compose.dev-local.yml down
+sudo rm -rf postgresql/pg19
+docker compose -f docker-compose.dev-local.yml up -d
+docker container exec chilocabinet-local-app npx prisma generate
+docker container exec chilocabinet-local-app npx prisma db seed
+docker compose -f docker-compose.dev-local.yml restart app
 ```
 
 `next-env.d.ts` は Next.js が作り直すファイルなので、Git の管理から外しています。`next dev`・`next build` の前に型のチェック（`npx tsc --noEmit`）やエディターの型の表示を使うときは、先に `npx next typegen` を実行してください。
@@ -81,6 +95,8 @@ npx prisma db pull
 npx prisma db seed
 ```
 
+seed は、テスト用のテナント（キー `test-tenant`。画面は `/t/test-tenant`）を作り、学習者と提出されたバッジのダミーデータを入れます。環境変数 `SEED_STAFF_EPPN` に eppn を入れて実行すると、その人をこのテナントの職員として登録します（例：`SEED_STAFF_EPPN=staff1@example.org npx prisma db seed`）。
+
 3. [Prisma Studio](https://www.prisma.io/docs/concepts/components/prisma-studio)を起動します。（localhost:5555が起動する）
 ```
 npx prisma studio
@@ -112,7 +128,7 @@ npx prisma studio
 1. ルートディレクトリで、setup.sh を実行する
 
 1. ログインの設定
-  `.env.production` に、ログインの公開鍵・送り先・職員の eppn を設定する。<BR>
+  `.env.production` に、ログインの公開鍵・送り先・システム管理者の eppn を設定する（職員は、起動したあとに `/admin` の画面で登録する）。<BR>
   参照「5-2. Next.jsアプリケーション用」「7. ログインと使える人」
 
 1. デプロイ
@@ -120,6 +136,7 @@ npx prisma studio
    ./app_start.sh
    ```
    * 権限付与後の `app_start.sh` は何度でも実行可能です
+   * v1.2 までの版から更新する場合は、この方法ではなく、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください（空の DB で始まります）
    * 既存の環境を更新する場合は、ソースを更新（`git pull`）した後、`app_restart.sh` などを実行する前に、[5. 環境変数](#5-環境変数) の必須項目（`BADGE_VERIFIER_BUILD_CONTEXT`、`ALLOWED_FETCH_HOSTS`、`openbadge_verifier_url` など）を追加してください
       * 未設定のままだと、停止処理（`docker compose down`）も含めてエラーになります
 
@@ -242,13 +259,11 @@ https://nextjs.org/docs/pages/building-your-application/configuring/environment-
 | 変数名                               | 説明                                        | デフォルト値         |必須/任意|
 | :----------------------------------- | :------------------------------------------ | :------------------- | :---- |
 |baseURL|アプリケーション起動時のURL|http://localhost:3000|必須|
-|NEXT_PUBLIC_USERLIST_TITLE|学習者一覧画面に表示されるタイトル文字列|-|必須|
 |NEXT_PUBLIC_HELP_LINK|ヘッダの「ヘルプ」をクリックした場合に開かれるURL|-|必須|
 |orthros_login_key_base64|ログインの JWT（cookie の `session_cookie`。学認・Orthros の SP が発行）の署名を確かめる公開鍵（PEM の SPKI）を base64 にしたもの。ポータル・ウォレットと同じ値|-|必須|
 |get_session_redirect_url|ログインしていないときの送り先（SP がログインさせ、`session_cookie` を付けて戻す）|/redirect|必須|
 |logout_redirect_url|ログアウトのあとの送り先|/|必須|
 |system_admin_eppns|システム管理者の eppn（カンマ区切り）。システム管理者は、学習者や提出されたバッジは見られない|-|任意|
-|staff_eppns|職員（学習者の設定・バッジ提出状況の確認ができる人）の eppn（カンマ区切り）。テナントの管理画面ができるまでの間の設定|-|必須|
 |badge_data_request_retry_count|バッジデータ取得時のリトライ回数設定|-|必須|
 |badge_data_request_retry_time|バッジデータ取得時のリトライ間隔（ms）設定|-|必須|
 |openbadge_verifier_url|Open Badge検証サービス（openbadges-validator-core）の `/results` エンドポイントのURL<br>docker-compose.production.yml の検証サービスを使う場合は `http://obv-validator:8000/results`|-|必須|
@@ -285,14 +300,16 @@ export const EXPORT_CSV_VER="20231115";
 # 7. ログインと使える人
 画面と API は、学認・Orthros でログインした人だけが使えます（ポータル・ウォレットと同じ仕組み）。ベーシック認証は使いません。
 * ログインしていないときは、`get_session_redirect_url` へ送ります。SP でログインすると、`session_cookie`（JWT）が付いて戻ります。
-* 学習者の設定・バッジ提出状況の確認ができるのは、`staff_eppns` に eppn を書いた職員だけです。ログインしていても職員でなければ、「使う権限がありません」の画面を出します。
-* 職員を足す・外すときは、`.env.production` の `staff_eppns` を書き換えて、アプリを起動し直します（`./app_restart.sh`）。
-* 提出の受け口（`/api/v1/submission_badge`）はウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。
+* キャビネットには、複数の組織（テナント）が同居します。テナントどうしは独立したキャビネットとして扱い、互いのデータは見えません。
+* 学習者の設定・バッジ提出状況の確認ができるのは、そのテナントの職員（DB の `staff` 表に eppn を登録した人）だけです。ログインしていても、どのテナントの職員でもなければ、「使う権限がありません」の画面を出します。
+* 職員の画面は、テナントごとに `/t/テナントのキー`（トップ）、`/t/テナントのキー/learners`（学習者の設定）、`/t/テナントのキー/badges`（バッジ提出状況の確認）です。`/` は、職員として見られるテナントが 1 つならそのトップへ移り、2 つ以上なら選ぶ画面を出します。トップには、システム管理者が設定した追加項目（見出しとリンク）も並び、リンクは新しいタブで開きます。「学習者の設定」の見出しに付けるタイトルは、テナントの設定（`userlist_title`）から出します。
+* システム管理者（`system_admin_eppns`）は、`/admin` の画面で、テナント（追加・名前などの変更・使う／使わない・完全に削除）、職員、トップの追加項目（見出しと、その中のリンク。並べ替えられます）を管理します。学習者や提出されたバッジは見られません（見るときは、そのテナントの職員として登録します）。テナントの編集の画面に、ウォレットに登録する提出先の URL を出します。完全に削除したテナントのキーは、予約として残り、もう使えません。ほかの管理者が先に変えた内容を、古い画面からの保存で上書きしないよう、保存のときに変える前の内容と比べ、違えば保存しません。
+* 提出の受け口は、テナントごとに `/t/テナントのキー/api/v1/submission_badge` です。ウォレットの提出先の URL（`badge_consumers.cabinet_url`）を `https://キャビネットのホスト/t/テナントのキー` にします。ウォレットのサーバーから呼ばれるので、ログインなしで受け付けます（VC の署名とバッジの検証で守ります）。使わない・削除したテナントや、存在しないキーへの提出は、400・理由コード 100 で断ります。
 * 画面の右上の「ログアウト」で、キャビネットの cookie を消して `logout_redirect_url` へ移ります。
 * 誰が（eppn）どの画面・API を使ったかを、アプリのログに残します。
 
 ## 前の版（ベーシック認証）から切り替えるとき
-`nginx.conf` から `auth_basic` を外し、`docker-compose.production.yml` から `.htpasswd` のマウントを外しました。サーバーに残っている `authfile/.htpasswd` は使わないので、切り替えたあとに消してください（`authfile/` は Git の管理から外したままです）。
+前の版のデータは引き継がず、空から始めます。提出を受け付ける URL も変わるので、[doc/switch-to-tenants.md](doc/switch-to-tenants.md) の手順で切り替えてください。
 
 # 8. 学習者の登録
 
@@ -303,11 +320,11 @@ export const EXPORT_CSV_VER="20231115";
 あります。
 
 1. キャビネットアプリをデプロイ～起動します。
-1. キャビネットアプリURLにブラウザからアクセス。学習者一覧画面が表示されます。
+1. キャビネットアプリURLにブラウザからアクセスし（テナントを選ぶ画面が出たら、テナントを選びます）、トップの`学習者の設定`をクリックします。
 1. `ファイルを選択`ボタンをクリックします。学習者登録するCSVファイルを選択します。
 1. `学習者リストアップロード`ボタンをクリックします。
 1. 表示されたダイアログの`OK`をクリックします。
-1. 通信が正常に行われた場合学習者一覧が更新されます。以前から登録されていたデータは削除されアップロードしたCSVファイルに記載されているユーザーのみ登録された状態になります。
+1. 通信が正常に行われた場合学習者の一覧が更新されます。以前から登録されていたデータは削除されアップロードしたCSVファイルに記載されているユーザーのみ登録された状態になります。
 
 選択するCSVファイルの形式について
 
@@ -341,11 +358,10 @@ export const EXPORT_CSV_VER="20231115";
 学習者・提出バッジデータの削除方法
 
 1. キャビネットアプリをデプロイ～起動します。
-1. キャビネットアプリURLにブラウザからアクセス。学習者一覧画面が表示されます。
-1. ヘッダをクリックし能力バッジ一覧画面を開きます。
+1. キャビネットアプリURLにブラウザからアクセスし（テナントを選ぶ画面が出たら、テナントを選びます）、トップの`バッジ提出状況の確認`をクリックします。
 1. `全て削除`ボタンをクリックします。
-1. 削除前に警告ダイアログが2回表示されますのでいずれも`OK`を選択します。
-1. 通信が正常に行われた場合提出された能力バッジ情報が全てDBから削除されます。また登録されていた学習者一覧情報もDBから削除されます。
+1. 削除前に警告ダイアログが2回表示されますのでいずれも`はい全削除します`を選択します。
+1. 通信が正常に行われた場合提出された能力バッジ情報が全てDBから削除されます。また登録されていた学習者の情報もDBから削除されます。
 
 # 10 外部リクエスト時のリトライ回数、間隔設定
 /configs/retry.ts に設定されている値は、環境変数によって定義された各外部サービスに対するリトライ回数とリトライ間隔を定義したファイルです。

@@ -73,8 +73,8 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
         return isAfter(endDateObjext, startDateObject);
       },
       {
-        message: "開始日より先の日付は選択できません。",
-        path: ["startDate"],
+        message: "終了日は開始日以降にしてください",
+        path: ["endDate"],
       },
     );
   const {
@@ -166,7 +166,6 @@ export const CsvExportForm = ({ cancelRef, onCloseDialog, color1, color2, color2
       trainingThemes: sortedTrainingThemes,
       encoding: encode.toString(),
     };
-    console.log('param', param)
     onCloseDialog(true, param);
   };
 

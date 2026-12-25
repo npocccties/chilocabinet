@@ -1,9 +1,12 @@
 import { Link, Flex, Box, Button, Spinner } from "@chakra-ui/react";
-import { ThemeProvider, createTheme } from '@mui/material';
 import axios from "axios";
-import { MaterialReactTable } from 'material-react-table';
+import { useRouter } from "next/router";
 import React, { useState, useEffect, useMemo } from "react";
 
+import { LOAD_TIMEOUT_MS, errorMessageOf, writeFailureOf } from "@/components/apiError";
+import { DataTable } from "@/components/DataTable";
+import { LoadFailure } from "@/components/LoadFailure";
+import { tenantApiUrl, tenantPageUrl, useTenant } from "@/components/TenantContext";
 import {
   AppPage,
   AppEvent,
@@ -13,6 +16,7 @@ import {
   useAppState_UserListUpload,
   useAppState_Dialog,
 } from "@/share/store/appState/main";
+import { isCurrentRoute } from "@/share/store/appState/route";
 
 //<-- 学習者一覧画面コンポーネント -->
 
@@ -25,6 +29,8 @@ export const UserList = () => {
   const [stateDialogOrg, setStateDialog] = useAppState_Dialog();
   const [resultDialog, setResultDialog] = useState(null);
   const [uploadFile, setUploadFile] = useState(null);
+  const router = useRouter();
+  const tenant = useTenant();
 
   let statePage = statePageOrg;
   let userList = userListOrg;
@@ -67,6 +73,9 @@ export const UserList = () => {
   //<---- レンダリング後の状態遷移・通信処理の起動 ---->
 
   useEffect(() => {
+    // 通信を頼んだときの画面の URL（応答が届いたときに、今も同じ画面かを確かめる）
+    const requestRoute = statePage.route;
+
     if(resultDialog != null) {
       setResultDialog(null);
     }
@@ -87,18 +96,16 @@ export const UserList = () => {
     //<---- 学習者リスト取得 ---->
 
     if(startComm == true) {
-      const formdata = {
-        type: "download",
-      };
-
       const headerdata = { 
         headers: {
           Accept: "application/json",
         },
+        timeout: LOAD_TIMEOUT_MS,
       }
 
-      axios.post<any>('/api/v1/userlist', formdata, headerdata)
+      axios.get<any>(tenantApiUrl(tenant, "learners"), headerdata)
       .then((resp) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         const userID = (resp.data == null ? null : resp.data.userID);
         const userIDNotApp = (resp.data == null ? null : resp.data.userIDNotApp);
@@ -125,6 +132,7 @@ export const UserList = () => {
         setStatePage({...statePage, event: null, lock: false});
       })
       .catch((error) => {
+        if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
 
         console.log("ERROR: コンポーネント(UserList) サーバデータ取得エラー(学習者一覧情報)");
         console.log(error.response == null ? error : error.response.data);
@@ -133,6 +141,7 @@ export const UserList = () => {
           list: null,
           connecting: false,
           success: false,
+          error: errorMessageOf(error),
         };
 
         setUserList(updateUserID);
@@ -154,7 +163,7 @@ export const UserList = () => {
 
     if(startOpenFile == true) {
       setUploadFile(null);
-      uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file);
+      uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, tenantApiUrl(tenant, "learners"));
     }
   });
 
@@ -194,6 +203,7 @@ export const UserList = () => {
   let enableUploadCsv = false;
   let messageTxt = null;
   let useSpinner = false;
+  let showLoadFailure = false;
   let uploadButtonDisable = (uploadFile == null);
 
   if (statePage.page != AppPage.UserList && statePage.page != AppPage.UserListNotApp) {
@@ -205,7 +215,7 @@ export const UserList = () => {
   }
 
   else if(userList.success == false || tableData == null ) {
-    messageTxt = '＜データ取得失敗＞';
+    showLoadFailure = true;
   }
 
   else if(statePage.event == AppEvent.CommUploadCSV) {
@@ -233,6 +243,9 @@ export const UserList = () => {
     if(tableDataNotApp.length > 0) {
       showTableNotApp = true;
     }
+    else if(!useSpinner) {
+      messageTxt = "学習者として登録されていないIDからの提出はありません";
+    }
   }
 
   //<---- 学習者リストアップロードボタンハンドラ ---->
@@ -244,9 +257,12 @@ export const UserList = () => {
     }
   }
 
-  //<---- 画面表示 ---->
+  // 読み込みに失敗したあとの「もう一度読み込む」。画面を開いたときと同じ読み込みをやり直す
+  const onClickRetry = () => {
+    setStatePage({...statePage, event: AppEvent.OpenPage, lock: true});
+  }
 
-  const defaultMaterialTheme = createTheme();
+  //<---- 画面表示 ---->
 
   return (
     <>
@@ -254,19 +270,20 @@ export const UserList = () => {
         direction={"column"}
         alignItems={"center"}
         justifyContent={"space-between"}
-        fontSize={"12px"}
+        fontSize={"14px"}
         gap={"12px"}
         textAlign={"center"}
       >
         <Box fontWeight={"bold"} fontSize={"22px"}>
-          {process.env.NEXT_PUBLIC_USERLIST_TITLE + "　学習者一覧"}
+          {/* タイトルはテナントの設定から出す（空なら付けない） */}
+          {tenant.userlistTitle ? `${tenant.userlistTitle}\u3000学習者の設定` : "学習者の設定"}
         </Box>
 
         { showUploadCsv == false ? (<></>) : (
-          <Flex direction={"row"} alignItems={"center"}>
+          <Flex direction={"row"} alignItems={"center"} justifyContent={"center"} wrap={"wrap"} gap={2}>
             <Box mx={2}>
               <Button backgroundColor={"primary.700"}
-                fontSize={"12px"}
+                fontSize={"14px"}
                 onClick={onClickUpload}
                 isDisabled={uploadButtonDisable}
               >
@@ -274,7 +291,7 @@ export const UserList = () => {
               </Button>
             </Box>
             <Box mx={2}>
-              <input id="uploadfile_input_form" type="file" accept="text/csv"
+              <input id="uploadfile_input_form" type="file" accept="text/csv" aria-label="学習者のCSVファイル" style={{ maxWidth: "100%" }}
                 onChange={() => {
                   let input = document.getElementById("uploadfile_input_form") as HTMLInputElement;
                   if(input != null && input.files != null && input.files.length >= 1) {
@@ -293,6 +310,7 @@ export const UserList = () => {
             {messageTxt}
           </Box>
         )}
+        { showLoadFailure && <LoadFailure target="学習者" reason={userList.error} onRetry={onClickRetry} /> }
         { useSpinner == false ? (<></>) :
           <Spinner m={[10,100]} thickness='4px' speed='0.65s' emptyColor='gray.200' color='blue.500' size='xl' />
         }
@@ -300,123 +318,54 @@ export const UserList = () => {
             tableDataNotApp != null &&
             tableDataNotApp.length > 0 &&
             useSpinner == false) == false) ? (<></>) : (
-          <Flex direction={"row"} alignItems={"center"} gap={"16pt"}>
+          <Flex direction={"row"} alignItems={"center"} justifyContent={"center"} wrap={"wrap"} gap={"4px 16pt"}>
             <Box color={"primary.700"} textDecoration={"underline"}>
-              <Link _hover={{fontWeight: "bold"}} onClick={() => setStatePage({...statePage, page: "UserListNotApp"})}>
-                ※提出済みバッジ内に学習者一覧に登録のないIDがあります
+              <Link _hover={{fontWeight: "bold"}} onClick={() => router.push(tenantPageUrl(tenant, "learners/unregistered"))}>
+                ※提出済みバッジ内に、学習者として登録されていないIDがあります
               </Link>
             </Box>
-            <Button colorScheme={"gray"} fontSize={"12px"} h={"22px"} m={"8px"} 
-              onClick={() => setStatePage({...statePage, page: "UserListNotApp"})} 
+            <Button colorScheme={"gray"} size={"sm"} 
+              onClick={() => router.push(tenantPageUrl(tenant, "learners/unregistered"))} 
             >
               確認する 
             </Button>
           </Flex>
         )}
-        { showTableNotApp == false ? (<></>) : (
-          <Flex direction={"row"} alignItems={"center"} gap={"24pt"}>
-            <Box>
-              バッジが提出済みですが、学習者登録がなされていないIDです
-            </Box>
-            <Button colorScheme={"gray"} fontSize={"12px"}
-              onClick={() => setStatePage({...statePage, page: "UserList"})}
+        { statePage.page != AppPage.UserListNotApp || useSpinner ? (<></>) : (
+          <Flex direction={"row"} alignItems={"center"} justifyContent={"center"} wrap={"wrap"} gap={"12px 24pt"}>
+            { showTableNotApp && (
+              <Box>
+                バッジが提出されていますが、学習者として登録されていないIDです
+              </Box>
+            )}
+            <Button colorScheme={"gray"} fontSize={"14px"}
+              onClick={() => router.push(tenantPageUrl(tenant, "learners"))}
             >
-              学習者一覧に戻る
+              学習者の設定に戻る
             </Button>
           </Flex>            
         )}
         { (showTable == false) ? (<></>) : (
-          <Box>
-            <ThemeProvider theme={defaultMaterialTheme}>
-              <MaterialReactTable
-                columns={[
-                  { minSize: 300, header: 'ID', accessorKey: 'userID' },
-                  { minSize: 300, header: '氏名', accessorKey: 'userName' },
-                ]}
-                data={tableData == null ? [] : tableData}
-                enableRowNumbers
-                globalFilterFn="contains"
-                rowNumberDisplayMode={"original"}
-                enableDensityToggle={false}
-                enableFullScreenToggle={false}
-                enableColumnFilters={false}
-                enableHiding={false}
-                initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiPaginationProps={{
-                  rowsPerPageOptions: [
-                    {label: "10件", value: 10},
-                    {label: "25件", value: 25},
-                    {label: "50件", value: 50},
-                    {label: "100件", value: 100},
-                  ],
-                }}
-                localization={{ rowsPerPage: "ページ表示数" }}
-                muiSearchTextFieldProps={{
-                  placeholder: "検索",
-                  size: "small",
-                  sx: { minWidth: '300px' },
-                  variant: 'outlined',
-                }}
-                muiTableBodyProps= {{
-                  sx: {
-                    '& tr:nth-of-type(odd) > td': { backgroundColor: '#f3f4f6' },
-                  },
-                }}
-                muiTableProps={{
-                  sx: {
-                    tableLayout: 'fixed',
-                  },
-                }}
-              />
-            </ThemeProvider>
-          </Box>
+          <DataTable
+            columns={[
+              { minSize: 160, header: 'ID', accessorKey: 'userID' },
+              { minSize: 160, header: '氏名', accessorKey: 'userName' },
+            ]}
+            data={tableData == null ? [] : tableData}
+            enableRowNumbers
+            rowNumberDisplayMode={"original"}
+          />
         )}
         { (showTableNotApp == false) ? (<></>) : (
-          <Box>
-            <ThemeProvider theme={defaultMaterialTheme}>
-              <MaterialReactTable
-                columns={[
-                  { minSize: 300, header: 'ID', accessorKey: 'userID' },
-                  { minSize: 300, header: 'Emailアドレス', accessorKey: 'userEMail' },
-                  { minSize: 100, header: '提出日', accessorKey: 'submittedAt' },
-                ]}
-                data={tableDataNotApp == null ? [] : tableDataNotApp}
-                enableGlobalFilterModes
-                globalFilterFn="contains"
-                enableDensityToggle={false}
-                enableFullScreenToggle={false}
-                enableColumnFilters={false}
-                enableHiding={false}
-                enableColumnActions={true}
-                initialState={{density: 'comfortable', showGlobalFilter: true}}
-                muiPaginationProps={{
-                  rowsPerPageOptions: [
-                    {label: "10件", value: 10},
-                    {label: "25件", value: 25},
-                    {label: "50件", value: 50},
-                    {label: "100件", value: 100},
-                  ],
-                }}
-                localization={{ rowsPerPage: "ページ表示数" }}
-                muiSearchTextFieldProps={{
-                  placeholder: "検索",
-                  size: "small",
-                  sx: { minWidth: '300px' },
-                  variant: 'outlined',
-                }}
-                muiTableBodyProps= {{
-                  sx: {
-                    '& tr:nth-of-type(odd) > td': { backgroundColor: '#eee',},
-                  },
-                }}
-                muiTableProps={{
-                  sx: {
-                    tableLayout: 'fixed',
-                  },
-                }}
-              />
-            </ThemeProvider>
-          </Box>
+          <DataTable
+            columns={[
+              { minSize: 160, header: 'ID', accessorKey: 'userID' },
+              { minSize: 160, header: 'Emailアドレス', accessorKey: 'userEMail' },
+              { minSize: 120, size: 120, header: '提出日', accessorKey: 'submittedAt' },
+            ]}
+            data={tableDataNotApp == null ? [] : tableDataNotApp}
+            enableGlobalFilterModes
+          />
         )}
       </Flex>
     </>
@@ -425,14 +374,14 @@ export const UserList = () => {
 
 //<---- CSVファイルアップロード処理 ---->
 
-async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file)
+async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl)
 {
   try {
     //let input = document.getElementById("uploadfile_input_form");
     //if(input != null && input.files != null && input.files.length >= 1) {
     if(file != null) {
       setStatePage({...statePage, event: AppEvent.OpenUploadCSV, lock: true});
-      uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file);
+      uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl);
     }
     else {
       setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "アップロードするファイルが選択されていません。"});
@@ -444,12 +393,14 @@ async function uploadCSV(statePage, setStatePage, userListUpload, setUserListUpl
   }
 }
 
-async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file)
+async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUpload, stateDialog, setStateDialog, file, uploadUrl)
 {
   let text = null;
   let lines = null;
   let listArray = [];
   let msg = null;
+  // 通信を頼んだときの画面の URL（ファイルの読み込みや応答を待つ間に、別の画面へ移っていたら書かない）
+  const requestRoute = statePage.route;
 
   try {
     text = await file.text();      
@@ -458,8 +409,10 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     console.log(err);
   }
 
+  if (!isCurrentRoute(requestRoute)) return;
+
   if(text == null) {
-    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "ファイルのOPENに失敗しました。"});
+    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "ファイルを開けませんでした。"});
     setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
     return;
   }
@@ -485,19 +438,19 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     }
     else if(cells.length >= 2) {
       if(cells[0].match('^ *$')) {
-        msg = `CSVファイルフォーマット異常(${i+1}行目)：'ID'が未設定です`;
+        msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：'ID'が未設定です`;
       }
       else if(cells[1].match('^ *$')) {
-        msg = `CSVファイルフォーマット異常(${i+1}行目)：'氏名'が未設定です`;
+        msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：'氏名'が未設定です`;
       }
       else if(cells[0].length > 254) {
-        msg = `CSVファイルフォーマット異常(${i+1}行目)：'ID'が文字数上限（254）を超えています。`;
+        msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：'ID'が文字数上限（254）を超えています。`;
       }
       else if(cells[1].length > 256) {
-        msg = `CSVファイルフォーマット異常(${i+1}行目)：'氏名'が文字数上限（256）を超えています。`;
+        msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：'氏名'が文字数上限（256）を超えています。`;
       }
       else if(cells[0].match(/[\\,'"`\t\r\n]/) || cells[1].match(/[\\,'"`\t\r\n]/)) {
-        msg = `CSVファイルフォーマット異常(${i+1}行目)：対応できない文字が含まれています \\ , ' " \` \\t \\r \\n など`;
+        msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：対応できない文字が含まれています \\ , ' " \` \\t \\r \\n など`;
       }
       else {
         for(let checkline=0; checkline<=listArray.length; checkline++) {
@@ -506,7 +459,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
             break;
           }
           else if(listArray[checkline].id == cells[0]){
-            msg = `CSVファイルフォーマット異常(${checkline+1}行目, ${i+1}行目)：'ID'が重複しています。`;
+            msg = `CSVファイルの形式に誤りがあります(${checkline+1}行目, ${i+1}行目)：'ID'が重複しています。`;
             break;
           }
         }
@@ -514,12 +467,12 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     } 
     else {
       //最終行を除いて項目数が2個ない場合はエラーとする
-      msg = `CSVファイルフォーマット異常(${i+1}行目)：項目が不足しています。`;
+      msg = `CSVファイルの形式に誤りがあります(${i+1}行目)：項目が不足しています。`;
     }
   }
 
   if(msg == null && (listArray == null || listArray.length <= 0)) {
-    msg = `CSVファイルフォーマット異常：有効なデータがありません。`;
+    msg = `CSVファイルの形式に誤りがあります：有効なデータがありません。`;
   }
 
   if(msg != null) {
@@ -535,7 +488,6 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
   setStatePage(statePage);
  
   const formdata = {
-    type: "upload",
     upload: listArray,
   };
 
@@ -545,20 +497,21 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     },
   }
 
-  axios.post<any>('/api/v1/userlist', formdata, headerdata)
+  axios.put<any>(uploadUrl, formdata, headerdata)
   .then((resp) => {
+    if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
     let success = (resp.data != null && resp.data.success != null && resp.data.success == true);
     let msg = (resp.data != null && resp.data.msg != null) ? resp.data.msg : null;
     let exp = (resp.data != null && resp.data.exp != null) ? resp.data.exp : null;
 
     if(success == null || success == false) {
-      msg = "ERROR: コンポーネント(UserList) 学習者リスト更新サーバー処理結果エラー, " + resp.data.msg;
+      msg = "ERROR: コンポーネント(UserList) 学習者リスト更新サーバー処理結果エラー, " + msg;
       console.log(msg);
-      setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "学習者リストの更新に失敗しました。\r\n" + msg});
+      setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "学習者の登録を更新できませんでした。"});
       setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
     }
     else {
-      setStateDialog({...stateDialog, type: 5, title: "確認", msg: "学習者リストを更新しました。"});
+      setStateDialog({...stateDialog, type: 5, title: null, msg: null});
       setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
     }    
 
@@ -573,6 +526,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
     return;
   })
   .catch((error) => {
+    if (!isCurrentRoute(requestRoute)) return; // 別の画面・別のテナントへ移ったあとの応答は書かない
     let msg = "ERROR: コンポーネント(UserList) 学習者リスト更新サーバー通信エラー";
     try {
       msg = msg + '\r\n' + error.response.data.msg;
@@ -590,7 +544,7 @@ async function uploadCSV2(statePage, setStatePage, userListUpload, setUserListUp
       exp: error,
     };
 
-    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: "学習者リストの更新に失敗しました。"});
+    setStateDialog({...stateDialog, type: 10, title: "エラー", msg: writeFailureOf("学習者の登録を更新できませんでした", error)});
     setStatePage({...statePage, event: AppEvent.ShowDialog, lock: true});
     setUserListUpload(userListUpload);
   });

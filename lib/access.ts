@@ -1,15 +1,16 @@
-// 「この人は何を使えるか」の判定。画面・API・proxy のどこからも、ここだけを通して判定する。
+// 「この人は何を使えるか」の判定。画面・API のどこからも、ここだけを通して判定する。
 //
-// 今は、システム管理者と職員の eppn を環境変数から読む（カンマ区切り）。
-// テナントを入れたあとは、職員を DB の表から読み、見られるテナントの一覧を返す形に変える
-// （CHiLO-Cabinet 改修の仕様の「詳細仕様」の 4）。呼び出す側は、この関数の戻り値だけを見る。
+// - システム管理者：環境変数 system_admin_eppns の eppn（カンマ区切り）。テナント・職員・追加項目を管理する。
+//   テナントのデータ（学習者・提出されたバッジ）は見られない
+// - 職員：DB の staff 表に登録された eppn。登録されたテナントのうち、使う（active）テナントのデータだけを見られる
+
+import { findActiveTenantsOfStaff, Tenant } from "@/lib/tenantDb";
 
 export type Access = {
   eppn: string;
-  // テナント・職員・追加項目を管理できる人（テナントのデータは見られない）
   isSystemAdmin: boolean;
-  // 学習者の設定・バッジ提出状況の確認ができる人
-  isStaff: boolean;
+  // 職員として見られるテナント（使う状態のものだけ）
+  tenants: Tenant[];
 };
 
 const parseEppnList = (value: string | undefined): string[] =>
@@ -20,9 +21,16 @@ const parseEppnList = (value: string | undefined): string[] =>
 
 export const getAccess = async (eppn: string): Promise<Access> => {
   const target = eppn.trim();
+  if (target === "") {
+    return { eppn: target, isSystemAdmin: false, tenants: [] };
+  }
   return {
     eppn: target,
-    isSystemAdmin: target !== "" && parseEppnList(process.env.system_admin_eppns).includes(target),
-    isStaff: target !== "" && parseEppnList(process.env.staff_eppns).includes(target),
+    isSystemAdmin: parseEppnList(process.env.system_admin_eppns).includes(target),
+    tenants: await findActiveTenantsOfStaff(target),
   };
 };
+
+/** 職員として、そのキーのテナントを見られるか。見られればそのテナント、見られなければ null */
+export const tenantOf = (access: Access, tenantKey: string): Tenant | null =>
+  access.tenants.find((tenant) => tenant.tenantKey === tenantKey) ?? null;

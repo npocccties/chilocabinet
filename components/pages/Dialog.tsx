@@ -28,6 +28,11 @@ export const Dialog = () => {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const [delayClosing, setDelayClosing] = useState(false);
+  // 全部消すの確認を閉じるまでの待ち。待つ間に別の画面へ移ったら（部品がなくなったら）取り消す
+  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (closeTimer.current != null) clearTimeout(closeTimer.current);
+  }, []);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [trainingFlags, setTrainingFlags] = useState<string[]>([]);
@@ -54,10 +59,12 @@ export const Dialog = () => {
     //DB削除時警告のためのダイアログ閉じるディレイ処理
     if(stateDialog.type == 1 && yesno === true && stateDialog.setResult != null) {
       setDelayClosing(true);
-      setTimeout(() => {
+      closeTimer.current = setTimeout(() => {
+        closeTimer.current = null;
         onClose();
         setDelayClosing(false);
-        setStatePage({...statePage, event: null, lock: false});
+        // 今の画面の状態（URL の印など）を保ったまま、ダイアログの表示だけを終える
+        setStatePage((state) => ({...state, event: null, lock: false}));
         stateDialog.setResult({type: stateDialog.type, yesno: yesno});
       }, 1000);
     }
@@ -65,10 +72,9 @@ export const Dialog = () => {
     //その他のダイアログ閉じる処理
     else {
       onClose();
-      setStatePage({...statePage, event: null, lock: false});
+      setStatePage((state) => ({...state, event: null, lock: false}));
       if(stateDialog.type == 3 && yesno === true && stateDialog.setResult != null) {
         const form: CsvExportFormData = formData;
-        console.log('formData', form)
         setIndicatorCode(form.indicatorCode);
         setTrainingFlags(form.trainingFlags);
         setTrainingAttribute(form.trainingAttribute);
@@ -119,9 +125,9 @@ export const Dialog = () => {
   }
 
   if(stateDialog.type == 4) {
-    title = "学習者一覧登録";
-    msg = "学習者一覧をCSVファイルから登録します。" +
-      "この操作を行うと現在登録してある学習者一覧は削除されます。" +
+    title = "学習者の登録";
+    msg = "学習者をCSVファイルから登録します。" +
+      "この操作を行うと現在登録してある学習者は削除されます。" +
       "実行してよろしいですか。";
     button1 = "キャンセル";
     button2 = "OK";
@@ -129,7 +135,7 @@ export const Dialog = () => {
  
   if(stateDialog.type == 5) {
     title = "確認";
-    msg = "学習者一覧を更新しました";
+    msg = "学習者の登録を更新しました";
     button1 = null;
     button2 = null;
     useCloseButton = true;

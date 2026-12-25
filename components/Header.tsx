@@ -1,101 +1,119 @@
 import { ExternalLinkIcon } from "@chakra-ui/icons";
 import { Box, Flex, Link, Spacer } from "@chakra-ui/react";
+import NextLink from "next/link";
 import React from "react";
 
-import { 
-    AppHeader,
-    AppPage,
-    AppEvent,
-    useAppState_Page,
-} from "@/share/store/appState/main";
+import { tenantPageUrl } from "@/components/TenantContext";
+import { AppHeader, useAppState_Page } from "@/share/store/appState/main";
 
-import type { PageLoginUser } from "@/lib/auth";
+import type { PageLoginUser, PageTenant } from "@/lib/auth";
 
 type Props = {
   onOpen: () => void;
   loginUser?: PageLoginUser;
+  // テナントの画面のときだけ渡す
+  tenant?: PageTenant;
+  tenantCount?: number;
+  isSystemAdmin?: boolean;
 };
 
-export const Header: React.FC<Props> = ({ loginUser }) => {
+export const Header: React.FC<Props> = ({ loginUser, tenant, tenantCount = 0, isSystemAdmin = false }) => {
 
-  const [appStatePage, setAppStatePage] = useAppState_Page(); 
+  const [appStatePage] = useAppState_Page();
 
   const StyleColor = {
     headerBackGround: "basic.black",
   }
 
-  const StyleHeaderSelectorOn = {
-    marginRight: "20px",
-    marginLeft: "20px",
-    fontFamily: 'Meiryo',
-    fontSize: "16px",
-    fontWeight: "bold",
-    textAlign: "center",
-  } as const; 
-
-  const StyleHeaderSelectorOff = {
-    marginRight: "20px",
-    marginLeft: "20px",
-    fontFamily: 'Meiryo',
+  const StyleHeaderSelector = {
     fontSize: "16px",
     fontWeight: "bold",
     textAlign: "center",
   } as const;
 
+  // 画面の項目。今いる画面は色を変えて、リンクにしない。通信中（lock）は、押せない見た目にする
+  const menuItem = (label: string, header: string, href: string) => {
+    if (appStatePage.header == header) {
+      return (
+        <Box style={StyleHeaderSelector} color={"primary.500"}>
+          {label}
+        </Box>
+      );
+    }
+    if (appStatePage.lock) {
+      return (
+        <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
+          {label}
+        </Box>
+      );
+    }
+    return (
+      <Box style={StyleHeaderSelector}>
+        <Link as={NextLink} href={href}>
+          {label}
+        </Link>
+      </Box>
+    );
+  };
+
   return (
-    <Box as="header" position={"fixed"} w={"100%"} zIndex={1000}>
+    // 狭い画面では項目が折り返して高くなるので、上に固定しない（中身が隠れないように）
+    <Box as="header" position={{ base: "static", lg: "sticky" }} top={0} w={"100%"} zIndex={1000}>
       <Flex
-        h={"48px"}
+        minH={"48px"}
         alignItems={"center"}
-        justifyContent={"space-between"}
+        wrap={"wrap"}
+        columnGap={{ base: 5, xl: 10 }}
+        rowGap={1}
         backgroundColor={StyleColor.headerBackGround}
         color={"basic.white"}
-        p={{base: 4}}
+        px={6}
+        py={2}
       >
-        { (appStatePage.header == AppHeader.TopPage) ?
-          ( <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
-              バッジキャビネット 
-            </Box>
-          ) :
-          ( <Box style={StyleHeaderSelectorOff}>
-              <Link onClick={() => setAppStatePage(HeaderOnClick0)}>
-                バッジキャビネット
-              </Link>
-            </Box>
-          )
-        }
+        {tenant ? (
+          <>
+            {menuItem("CHiLO-Cabinet", AppHeader.TopPage, tenantPageUrl(tenant))}
+            <Box fontSize={"14px"} overflowWrap={"anywhere"}>{tenant.name}</Box>
+          </>
+        ) : (
+          <Box style={StyleHeaderSelector} color={"primary.500"}>
+            CHiLO-Cabinet
+          </Box>
+        )}
         <Spacer />
-        { (appStatePage.header == AppHeader.UserList) ?
-          ( <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
-             学習者一覧
-            </Box>
-          ) :
-          ( <Box style={StyleHeaderSelectorOff}>
-              <Link onClick={() => setAppStatePage(HeaderOnClick1)}>
-                学習者一覧
-              </Link>
-            </Box>
-          )
-        }
-        { (appStatePage.header == AppHeader.BadgeList) ?
-          ( <Box style={StyleHeaderSelectorOn} color={"primary.500"}>
-              提出バッジ一覧
-            </Box>
-          ) :
-          ( <Box style={StyleHeaderSelectorOff}>
-              <Link onClick={() => setAppStatePage(HeaderOnClick2)}>
-                提出バッジ一覧 
-              </Link>
-            </Box>
-          )
-        }
-        <Box style={StyleHeaderSelectorOff}>
+        {tenant && menuItem("学習者の設定", AppHeader.UserList, tenantPageUrl(tenant, "learners"))}
+        {tenant && menuItem("バッジ提出状況の確認", AppHeader.BadgeList, tenantPageUrl(tenant, "badges"))}
+        <Box style={StyleHeaderSelector}>
           <Link href={process.env.NEXT_PUBLIC_HELP_LINK} isExternal>
             ヘルプ<ExternalLinkIcon/>
           </Link>
         </Box>
+        {tenant && tenantCount > 1 && (
+          // テナントを選ぶ画面へ。通信中は押せない見た目にする
+          appStatePage.lock ? (
+            <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
+              テナントを切り替える
+            </Box>
+          ) : (
+            <Box style={StyleHeaderSelector}>
+              <Link as={NextLink} href="/">テナントを切り替える</Link>
+            </Box>
+          )
+        )}
+        {isSystemAdmin && (
+          // システム管理者の画面へ。通信中は押せない見た目にする
+          appStatePage.lock ? (
+            <Box style={StyleHeaderSelector} color={"gray.500"} aria-disabled="true">
+              管理画面へ
+            </Box>
+          ) : (
+            <Box style={StyleHeaderSelector}>
+              <Link as={NextLink} href="/admin">管理画面へ</Link>
+            </Box>
+          )
+        )}
         {loginUser && (
-          <Box style={StyleHeaderSelectorOff}>
+          <Box style={StyleHeaderSelector}>
             {loginUser.displayName && <Box as="span" mr={3}>{loginUser.displayName}</Box>}
             {/* ログアウトは画面を移るので、Next.js の画面内の移動ではなく、ふつうのリンクにする */}
             <Link href="/logout">ログアウト</Link>
@@ -105,49 +123,3 @@ export const Header: React.FC<Props> = ({ loginUser }) => {
     </Box>
   );
 }
-
-//ヘッダセレクタ0クリックハンドラ
-//TOP画面へ遷移
-
-const HeaderOnClick0 = (state) => {
-  if(state.lock || state.header == AppHeader.TopPage) {
-    return state;
-  }
-  const update = {...state};
-  update.header = AppHeader.TopPage;
-  update.page = AppPage.TopPage;
-  update.event = null;
-  update.lock = false;
-  return update;
-}
-
-//ヘッダセレクタ1クリックハンドラ
-//学習者一覧画面へ遷移
-
-const HeaderOnClick1 = (state) => {
-  if(state.lock || state.header == AppHeader.UserList) {
-    return state;
-  }
-  const update = {...state};
-  update.header = AppHeader.UserList;
-  update.page = AppPage.UserList;
-  update.event = AppEvent.OpenPage;
-  update.lock = true;
-  return update;
-}
-
-//ヘッダセレクタ2クリックハンドラ
-//バッジ一覧画面へ遷移
-
-const HeaderOnClick2 = (state) => {
-  if(state.lock || state.header == AppHeader.BadgeList) {
-    return state;
-  }
-  const update = {...state};
-  update.header = AppHeader.BadgeList;
-  update.page = AppPage.BadgeList;
-  update.event = AppEvent.OpenPage;
-  update.lock = true;
-  return update;
-}
-
