@@ -144,4 +144,4 @@ docker compose -f docker-compose.production.yml -p chilocabinet ps web
 ```
 docker compose -f docker-compose.production.yml -p chilocabinet logs --no-log-prefix --tail 1000 web | grep -v 'limiting requests' | awk '{print $1}' | sort | uniq -c | sort -rn | head
 ```
-手前にプロキシがあるときは、プロキシが `X-Forwarded-For` で渡す元の IP を使います（`nginx.conf` の `real_ip_header`。内部のネットワークの IP から届いたときだけ）。それでも全部同じ IP に見えるときは、手前のプロキシが元の IP を渡していないか、プロキシの IP が内部のものではないので、`set_real_ip_from` を見直してください。
+手前にプロキシがあるときは、プロキシが `X-Forwarded-For` で渡す元の IP を使います（`nginx.conf` の `real_ip_header`。内部のネットワークの IP から届いたときだけ）。プロキシは 1 段で、元の IP を `X-Forwarded-For` の最後に付けるものを前提にしています。それでも全部同じ IP に見えるときは、手前のプロキシが元の IP を渡していないか、プロキシの IP が内部のものではないので、`set_real_ip_from` を見直してください。
